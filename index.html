@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rackette</title>
+<meta name="description" content="Plan a 10-inch homelab rack in 3D: stack units, lay out drives, run power and network cables, and attach photos of the real parts.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='4' y='2' width='16' height='20' rx='2' fill='%231d1f22'/%3E%3Crect x='6' y='5' width='12' height='3' rx='.5' fill='%234d9bff'/%3E%3Crect x='6' y='10' width='12' height='3' rx='.5' fill='%233fcf9a'/%3E%3Crect x='6' y='15' width='12' height='3' rx='.5' fill='%23ffad5c'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/app.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }</script>
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="./" aria-label="Rackette"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2"/><rect x="6.5" y="5" width="11" height="3" rx=".5" class="a"/><rect x="6.5" y="10.5" width="11" height="3" rx=".5" class="b"/><rect x="6.5" y="16" width="11" height="3" rx=".5" class="c"/></svg><span>Rackette</span></a>
+  <select id="builds" aria-label="Saved racks"></select>
+  <button class="ib" id="menuBtn" aria-label="Rack menu" title="Rack menu"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
+  <span class="sp"></span>
+  <button class="ib" id="undo" aria-label="Undo" title="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+  <button class="ib" id="redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)"><svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+  <button class="btn" id="shareBtn">Share</button>
+</header>
+
+<main class="work">
+  <aside class="elev" aria-label="Rack units">
+    <div class="ph">
+      <h2>Rack</h2>
+      <div class="step" role="group" aria-label="Rack height">
+        <button data-units="-1" aria-label="Fewer units">−</button><output id="unitsOut">8U</output><button data-units="1" aria-label="More units">+</button>
+      </div>
+      <span class="sp"></span>
+      <button class="btn sm" id="addBtn">+ Add</button>
+    </div>
+    <div id="slots" class="slots"></div>
+    <div class="offl"><div class="oh"><h2>Off the rack</h2><span class="sp"></span><button class="btn sm" id="addOff">+ Add</button></div><div id="offlist"></div></div>
+    <p class="foot" id="usage"></p>
+  </aside>
+
+  <section class="view" id="view" aria-label="3D rack view">
+    <div class="tags" id="tags"></div>
+    <div class="vbar" role="toolbar" aria-label="View">
+      <div class="seg" id="views">
+        <button data-view="front">Front</button><button data-view="angle" class="on">3/4</button><button data-view="side">Side</button><button data-view="top">Top</button><button data-view="back">Rear</button>
+      </div>
+      <button class="tg" id="xray" aria-pressed="false" title="See inside every unit">X-ray</button>
+      <button class="tg on" id="labels" aria-pressed="true">Labels</button>
+      <div class="seg" id="wires" title="Which cables to show"><button data-w="off">No cables</button><button data-w="all" class="on">Cables</button><button data-w="power">Power</button><button data-w="data">Data</button></div>
+      <button class="ib" id="snap" aria-label="Save picture" title="Save a PNG of this view"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
+    </div>
+    <p class="hint" id="hint">Drag to orbit · scroll to zoom · drop a photo, STL or 3MF on a unit</p>
+  </section>
+
+  <aside class="insp" id="insp" aria-label="Details"></aside>
+</main>
+
+<div class="pop" id="pop" hidden></div>
+<dialog id="dlg"></dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="file" accept="image/*" hidden>
+<input type="file" id="modelFile" accept=".stl,.3mf" hidden>
+<input type="file" id="importFile" accept=".json,application/json" hidden>
+<noscript><p style="padding:20px">Rackette needs JavaScript and WebGL.</p></noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

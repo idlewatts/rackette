@@ -1,0 +1,351 @@
+// Cables between devices (power, network, USB, video) and the devices that sit off the rack.
+// A link runs from its source to the device it feeds: wall → UPS → device, router → switch → device, host → USB device.
+import { U, GAP, PANEL_W, INNER_W, TYPES, parsePorts, contentsLayout, canHold, num, clamp, uid } from './model.js';
+
+export const POST = 20, OUTER = INNER_W / 2 + POST, FLOOR = -12;
+
+export const KINDS = {
+  power: { label: 'Power', short: 'Power', color: '#e8833a' },
+  eth: { label: 'Ethernet', short: 'Eth', color: '#2f7fe0' },
+  usb: { label: 'USB', short: 'USB', color: '#9b6bd6' },
+  video: { label: 'HDMI / DP', short: 'Video', color: '#8a9199' },
+  other: { label: 'Other', short: 'Other', color: '#b5bac1' },
+};
+export const ADAPTERS = [['', 'Cord'], ['brick', 'Power brick'], ['charger', 'USB charger']];
+
+const I = {
+  outlet: 'M7 3h10v18H7zM10 8v3M14 8v3M12 15h.01',
+  ups: TYPES.ups.icon,
+  modem: 'M4 14h16v6H4zM8 17h.01M12 17h.01M9 10.5a4 4 0 0 1 6 0M6.5 7.5a8 8 0 0 1 11 0',
+  router: 'M3 13h18v6H3zM7 16h.01M11 16h.01M7 13l-2-6M17 13l2-6',
+  hub: 'M4 9h16v7H4zM7.5 12.5h2M11 12.5h2M14.5 12.5h2',
+  radio: 'M9 9h6v12H9zM12 9V3M12 13h.01',
+  bridge: 'M4 9h16v8H4zM12 13h.01M8.5 6a5 5 0 0 1 7 0',
+  camera: 'M3 7h12v10H3zM15 10.5l6-3.5v10l-6-3.5',
+  drive: TYPES.storage.icon,
+  device: TYPES.custom.icon,
+};
+// Default size (mm), where it sits and what it supplies.
+export const OFF = {
+  outlet: { label: 'Wall outlet', w: 70, h: 115, d: 10, tint: '#9fb3c8', where: 'left', outlets: 2 },
+  ups: { label: 'UPS', w: 100, h: 240, d: 320, tint: '#e58f5a', where: 'left', outlets: 8, maxW: 600 },
+  modem: { label: 'Modem / ONT', w: 130, h: 170, d: 45, tint: '#6aa8ff', where: 'away', dist: 2 },
+  router: { label: 'Router / AP', w: 200, h: 38, d: 130, tint: '#3fcf9a', where: 'top' },
+  hub: { label: 'USB hub / charger', w: 90, h: 25, d: 60, tint: '#f2d045', where: 'right', outlets: 4, maxW: 60 },
+  radio: { label: 'USB radio / dongle', w: 30, h: 85, d: 14, tint: '#c29bff', where: 'right', dist: 1 },
+  bridge: { label: 'Bridge / hub', w: 90, h: 26, d: 90, tint: '#8fd0d8', where: 'top' },
+  camera: { label: 'Camera', w: 95, h: 95, d: 110, tint: '#ff7a8a', where: 'away', dist: 15 },
+  drive: { label: 'External drive', w: 80, h: 15, d: 115, tint: '#ffad5c', where: 'right' },
+  device: { label: 'Other device', w: 100, h: 40, d: 100, tint: '#b5bac1', where: 'right' },
+};
+for (const k in OFF) OFF[k].icon = I[k];
+export const WHERE = [['left', 'Left'], ['right', 'Right'], ['top', 'On top'], ['behind', 'Behind'], ['away', 'Away']];
+
+export function newOff(kind = 'device') {
+  const K = OFF[kind] || OFF.device;
+  return { id: uid(), kind, name: '', where: K.where, dist: K.dist ?? 0.3, w: K.w, h: K.h, d: K.d, color: 'black',
+    ports: '', outlets: K.outlets || '', maxW: K.maxW || '', watts: '', price: '', link: '', notes: '' };
+}
+// Fill in anything an older or imported build is missing.
+export function normalizeWiring(b) {
+  b.off = (b.off || []).filter(o => o && OFF[o.kind]).map(o => ({ ...newOff(o.kind), ...o, id: o.id || uid() }));
+  b.links = (b.links || []).filter(l => l && KINDS[l.kind]).map(l => ({ ...newLink(l.kind), ...l, id: l.id || uid() }));
+  return b;
+}
+// Drop cables whose device is gone.
+export function pruneLinks(b) {
+  const N = nodes(b);
+  b.links = (b.links || []).filter(l => (!l.from || N.has(l.from)) && (!l.to || N.has(l.to)));
+}
+export function newLink(kind = 'eth', from = '', to = '') {
+  return { id: uid(), kind, from, fp: '', to, tp: '', poe: false, bus: true, adapter: '', len: '', color: '', planned: false, note: '' };
+}
+export const linkColor = l => l.color || KINDS[l.kind]?.color || KINDS.other.color;
+// Does this cable also power the device at its far end?
+export const carries = l => l.kind === 'power' || (l.kind === 'eth' && !!l.poe) || (l.kind === 'usb' && l.bus !== false);
+export const isPower = l => l.kind === 'power' || (l.kind === 'eth' && !!l.poe);
+
+// ---- devices ----
+// Every device a cable can reach: rack units, the items behind their panels, and off-rack devices.
+export function nodes(b) {
+  const m = new Map();
+  for (const it of b.items) {
+    const T = TYPES[it.type];
+    m.set(it.id, { id: it.id, kind: 'item', ref: it, unit: it, name: it.name || T.label, watts: num(it.watts), tint: T.tint, icon: T.icon });
+    if (canHold(it.type)) for (const c of it.contents) m.set(c.id, { id: c.id, kind: 'content', ref: c, unit: it, name: c.name || 'Item', watts: num(c.watts), tint: T.tint, icon: TYPES.compute.icon });
+  }
+  for (const o of b.off || []) { const K = OFF[o.kind] || OFF.device; m.set(o.id, { id: o.id, kind: 'off', ref: o, name: o.name || K.label, watts: num(o.watts), tint: K.tint, icon: K.icon }); }
+  return m;
+}
+// The unit or off-rack device to select for a node.
+export const owner = n => (n.kind === 'content' ? n.unit.id : n.id);
+
+// Named ports: "Port 3", "Outlet 2", "Rear USB-C 1"… face says where the cable plugs in; idx is the drawn jack.
+function named(list, prefix, face) {
+  const total = new Map(), seen = new Map(), out = [];
+  for (const p of list) total.set(p.n, (total.get(p.n) || 0) + 1);
+  for (const p of list) {
+    const k = (seen.get(p.n) || 0) + 1; seen.set(p.n, k);
+    out.push({ label: `${prefix}${p.n}${total.get(p.n) > 1 ? ' ' + k : ''}`, face });
+  }
+  return out;
+}
+export function portsOf(n) {
+  const out = [];
+  if (n.kind === 'item') {
+    const it = n.ref, o = it.opts;
+    if (it.type === 'network') {
+      for (let i = 0; i < clamp(num(o.ports), 0, 48); i++) out.push({ label: `Port ${i + 1}`, face: 'front', idx: i });
+      for (let i = 0; i < clamp(num(o.sfp), 0, 8); i++) out.push({ label: `SFP ${i + 1}`, face: 'front' });
+    }
+    if (it.type === 'patch') for (let i = 0; i < clamp(num(o.ports), 0, 48); i++) out.push({ label: `Port ${i + 1}`, face: 'front', idx: i });
+    if (it.type === 'power') for (let i = 0; i < clamp(num(o.outlets), 0, 12); i++) out.push({ label: `${o.style === 'usb' ? 'USB-C' : 'Outlet'} ${i + 1}`, face: 'front', slot: i, of: num(o.outlets) });
+    if (it.type === 'ups') for (let i = 0; i < clamp(num(o.outlets), 0, 12); i++) out.push({ label: `Outlet ${i + 1}`, face: 'rear' });
+    out.push(...named(parsePorts(it.io.front), 'Front ', 'front'), ...named(parsePorts(it.io.back), 'Rear ', 'rear'));
+  } else if (n.kind === 'content') {
+    out.push(...named(parsePorts(n.ref.io), '', 'rear'));
+  } else {
+    const o = n.ref;
+    for (let i = 0; i < clamp(num(o.outlets), 0, 16); i++) out.push({ label: `Outlet ${i + 1}`, face: 'rack' });
+    out.push(...named(parsePorts(o.ports), '', 'rack'));
+  }
+  return out;
+}
+
+// ---- power ----
+// feed: device id -> the link that powers it (mains first, then PoE, then USB bus power).
+export function feeds(b) {
+  const f = new Map(), rank = l => (l.kind === 'power' ? 0 : l.kind === 'eth' ? 1 : 2);
+  for (const l of b.links || []) if (l.from && l.to && carries(l)) { const cur = f.get(l.to); if (!cur || rank(l) < rank(cur)) f.set(l.to, l); }
+  return f;
+}
+export function supplyOf(n) {
+  if (n.kind === 'off') return { outlets: num(n.ref.outlets), maxW: num(n.ref.maxW) };
+  if (n.kind === 'item' && (n.ref.type === 'power' || n.ref.type === 'ups')) return { outlets: num(n.ref.opts.outlets), maxW: num(n.ref.opts.maxW) };
+  if (n.kind === 'item' && n.ref.type === 'network' && n.ref.opts.poe) return { poeW: num(n.ref.opts.poeW), poePorts: num(n.ref.opts.poePorts) };
+  return {};
+}
+// Power tree: who feeds whom, and the draw at every branch (own watts + everything it powers).
+export function powerTree(b) {
+  const N = nodes(b), F = feeds(b), kids = new Map(), draw = new Map();
+  for (const [id, l] of F) { if (!N.has(l.from) || !N.has(id)) continue; if (!kids.has(l.from)) kids.set(l.from, []); kids.get(l.from).push(l); }
+  const total = (id, seen = new Set()) => {
+    if (draw.has(id)) return draw.get(id);
+    if (seen.has(id)) return 0; seen.add(id);
+    let w = N.get(id)?.watts || 0;
+    for (const l of kids.get(id) || []) w += total(l.to, seen);
+    draw.set(id, w); return w;
+  };
+  for (const id of N.keys()) total(id);
+  const roots = [...N.keys()].filter(id => !F.has(id) && kids.has(id));
+  const loose = [...N.values()].filter(n => n.watts > 0 && !F.has(n.id) && !kids.has(n.id));
+  return { N, F, kids, draw, roots, loose };
+}
+
+// Network tree: Ethernet links from upstream (ONT, router) down to devices.
+export function netTree(b) {
+  const N = nodes(b), eth = (b.links || []).filter(l => l.kind === 'eth' && N.has(l.from) && N.has(l.to));
+  const kids = new Map(), up = new Set();
+  for (const l of eth) { if (!kids.has(l.from)) kids.set(l.from, []); kids.get(l.from).push(l); up.add(l.to); }
+  const roots = [...kids.keys()].filter(id => !up.has(id));
+  return { N, kids, roots };
+}
+
+// Problems worth a warning, per device id ('' = rack-wide).
+export function wiringWarnings(b) {
+  const T = powerTree(b), out = [], add = (id, s) => out.push({ id, s });
+  for (const [id, ls] of T.kids) {
+    const n = T.N.get(id), s = supplyOf(n), mains = ls.filter(l => l.kind === 'power'), poe = ls.filter(l => l.kind === 'eth');
+    if (s.outlets && mains.length > s.outlets) add(id, `${n.name}: ${mains.length} plugs, ${s.outlets} outlets`);
+    const w = mains.reduce((a, l) => a + T.draw.get(l.to), 0);
+    if (s.maxW && w > s.maxW) add(id, `${n.name}: ${Math.round(w)} W on a ${s.maxW} W supply`);
+    if (poe.length) {
+      const pw = poe.reduce((a, l) => a + T.draw.get(l.to), 0);
+      if (s.poeW && pw > s.poeW) add(id, `${n.name}: ${Math.round(pw)} W of PoE, budget ${s.poeW} W`);
+      if (s.poePorts && poe.length > s.poePorts) add(id, `${n.name}: ${poe.length} PoE devices, ${s.poePorts} PoE ports`);
+      for (const l of poe) if (T.draw.get(l.to) > 30) add(l.to, `${T.N.get(l.to).name} needs ${Math.round(T.draw.get(l.to))} W; PoE+ gives 30 W a port`);
+    }
+    for (const l of ls) if (l.kind === 'usb' && T.draw.get(l.to) > 4.5) add(l.to, `${T.N.get(l.to).name} draws ${T.draw.get(l.to)} W; a USB 3 port gives 4.5 W`);
+  }
+  for (const n of T.loose) add(n.id, `${n.name} has no power cable yet`);
+  const used = new Map();
+  for (const l of b.links || []) for (const [id, p] of [[l.from, l.fp], [l.to, l.tp]]) {
+    if (!id || !p) continue;
+    const k = id + '|' + p;
+    if (used.has(k)) add(id, `${T.N.get(id)?.name}: ${p} has two cables`); else used.set(k, 1);
+  }
+  for (const l of b.links || []) if (!l.from || !l.to) add(l.from || l.to, `A ${KINDS[l.kind].label} cable has a loose end`);
+  return out;
+}
+
+// ---- geometry: where each device is and how a cable runs ----
+// Off-rack layout: left/right stand beside the rack from the front back, top sits on the rack,
+// behind and away line up behind it (away ones further back, with their real distance in the label).
+export function offLayout(b) {
+  const H = b.units * U, D = clamp(num(b.depth, 250), 80, 1200), out = new Map();
+  const cur = { left: 0, right: 0, top: -OUTER, topRow: 0, topZ: 0, behind: -OUTER, away: -OUTER - 200 };
+  for (const o of b.off || []) {
+    const w = clamp(num(o.w, 80), 5, 1500), h = clamp(num(o.h, 40), 2, 1500), d = clamp(num(o.d, 80), 2, 1500);
+    const gap = clamp(num(o.dist, 0.3) * 1000 * 0.35, 30, 320);
+    let x, y = FLOOR + h / 2, z, a, n;
+    if (o.where === 'right' || o.where === 'left') {
+      const s = o.where === 'right' ? 1 : -1;
+      x = s * (OUTER + gap + w / 2); z = -(cur[o.where] + d / 2); cur[o.where] += d + 24;
+      a = [x - s * w / 2, y, z]; n = [-s, 0, 0];
+    } else if (o.where === 'top') {
+      if (cur.top + w > OUTER + 40 && cur.top > -OUTER) { cur.top = -OUTER; cur.topZ += cur.topRow + 16; cur.topRow = 0; }
+      x = cur.top + w / 2; cur.top += w + 12; cur.topRow = Math.max(cur.topRow, d);
+      y = H + 6 + h / 2; z = -(cur.topZ + d / 2) - 10; a = [x, y, z - d / 2]; n = [0, 0, -1];
+    } else {
+      const away = o.where === 'away', key = away ? 'away' : 'behind';
+      x = cur[key] + w / 2; cur[key] += w + (away ? 90 : 30);
+      z = -D - (away ? 520 : 70 + gap) - d / 2; a = [x, y, z + d / 2]; n = [0, 0, 1];
+    }
+    const grp = o.where === 'top' ? 'top' : o.where; cur['n' + grp] = (cur['n' + grp] || 0) + 1;
+    out.set(o.id, { x, y, z, w, h, d, a, n, where: o.where, nth: cur['n' + grp] - 1 });
+  }
+  return out;
+}
+
+const add3 = (p, n, s) => [p[0] + n[0] * s, p[1] + n[1] * s, p[2] + n[2] * s];
+const spread = (i, n, w) => (n <= 1 ? 0 : -w / 2 + (w * i) / (n - 1));
+
+// Route every link. frontPort(itemId, idx) may give the drawn jack position [x, y, z] of a front port.
+// Returns [{ link, pts: [[x,y,z]...], away: [i, i+1] | null, mm }] with mm the estimated real length.
+export function routes(b, frontPort = () => null) {
+  const N = nodes(b), H = b.units * U, D = clamp(num(b.depth, 250), 80, 1200), zL = -D - 16;
+  const OL = offLayout(b), out = [];
+  const faceCount = new Map(), faceIdx = new Map(), lane = { L: 0, R: 0, C: 0 };
+  const ends = [];
+  for (const l of b.links || []) {
+    if (!N.has(l.from) || !N.has(l.to)) continue;
+    const pair = [[l.from, l.fp], [l.to, l.tp]].map(([id, p]) => {
+      const n = N.get(id), port = p ? portsOf(n).find(x => x.label === p) : null;
+      const face = n.kind === 'off' ? 'rack' : port?.face || 'rear';
+      const key = id + face; faceCount.set(key, (faceCount.get(key) || 0) + 1);
+      return { n, port, face, key };
+    });
+    ends.push([l, pair]);
+  }
+  const contentBoxes = new Map();
+  const boxOf = c => {
+    const it = c.unit;
+    if (!contentBoxes.has(it.id)) contentBoxes.set(it.id, contentsLayout(it).boxes);
+    return contentBoxes.get(it.id).find(x => x.c.id === c.id);
+  };
+  // Point where a device's cable leaves it, the way out, and the outward direction.
+  function anchor(e) {
+    const k = faceIdx.get(e.key) || 0; faceIdx.set(e.key, k + 1);
+    const cnt = faceCount.get(e.key), n = e.n;
+    if (n.kind === 'off') { const L = OL.get(n.id); return { p: L.a, nrm: L.n, off: L }; }
+    const it = n.unit, y0 = (it.u - 1) * U + GAP / 2, hh = it.h * U - GAP;
+    if (n.kind === 'content') {
+      const bx = boxOf(n);
+      if (!bx) return { p: [0, y0 + hh / 2, -num(it.depth, 100)], nrm: [0, 0, -1] };
+      return { p: [bx.x + spread(k, cnt, bx.w * 0.6), y0 + 1.5 + bx.h * 0.5, -(bx.z + bx.d / 2)], nrm: [0, 0, -1] };
+    }
+    if (e.face === 'front') {
+      const fp = e.port?.idx != null ? frontPort(it.id, e.port.idx) : null;
+      if (fp) return { p: fp, nrm: [0, 0, 1] };
+      const x = e.port?.slot != null ? spread(e.port.slot, e.port.of, INNER_W - 60) : spread(k, cnt, INNER_W - 60);
+      return { p: [x, y0 + hh / 2, 2.5], nrm: [0, 0, 1] };
+    }
+    return { p: [spread(k, cnt, INNER_W - 40), y0 + hh / 2, -clamp(num(it.depth, 100), 2, 1200)], nrm: [0, 0, -1] };
+  }
+  for (const [l, pair] of ends) {
+    const A = anchor(pair[0]), B = anchor(pair[1]);
+    const side = l.kind === 'power' ? 'L' : l.kind === 'eth' ? 'R' : 'C', k = lane[side]++;
+    const lx = side === 'L' ? -INNER_W / 2 + 8 + (k % 7) * 5 : side === 'R' ? INNER_W / 2 - 8 - (k % 7) * 5 : 28 + (k % 6) * 5;
+    let pts, away = null, direct = false;
+    if (A.off && B.off) {
+      const a1 = add3(A.p, A.nrm, 18), b1 = add3(B.p, B.nrm, 18);
+      const mid = [(a1[0] + b1[0]) / 2, Math.max(FLOOR + 3, Math.min(a1[1], b1[1]) - 30), (a1[2] + b1[2]) / 2];
+      pts = [A.p, a1, mid, b1, B.p]; direct = true;
+      if (A.off.where === 'away' || B.off.where === 'away') away = A.off.where === 'away' ? [1, 2] : [2, 3];
+    } else {
+      const chain = (E, sx) => {
+        const p = E.p, n = E.nrm, p1 = add3(p, n, 12);
+        if (E.off) {
+          const L = E.off;
+          if (L.where === 'left' || L.where === 'right') {
+            const ex = (L.where === 'right' ? 1 : -1) * (OUTER + 14), ey = Math.max(p[1], 12);
+            return [p, p1, [ex, ey, Math.min(p1[2], zL)], [ex, ey, zL], [lx, ey, zL]];
+          }
+          if (L.where === 'top') return [p, p1, [p[0], p[1], zL], [lx, p[1], zL]];
+          return [p, p1, [p[0], p[1] + 10, zL - 40], [lx, p[1] + 10, zL]];
+        }
+        if (n[2] > 0) { // front port: out, round the side, back along the rack to the lane
+          const sx2 = (sx || 1) * (OUTER + 10);
+          return [p, [p[0], p[1], p[2] + 14], [sx2, p[1], p[2] + 14], [sx2, p[1], zL], [lx, p[1], zL]];
+        }
+        return [p, p1, [p[0], p[1], zL], [lx, p[1], zL]];
+      };
+      const sx = Math.sign(lx) || 1, ca = chain(A, sx), cb = chain(B, sx).reverse();
+      pts = [...ca, ...cb];
+      const aw = A.off?.where === 'away' ? 'a' : B.off?.where === 'away' ? 'b' : null;
+      if (aw === 'a') away = [1, 2]; else if (aw === 'b') away = [pts.length - 3, pts.length - 2];
+    }
+    // drop zero-length steps
+    pts = pts.filter((p, i) => !i || Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1], p[2] - pts[i - 1][2]) > 0.5);
+    let mm = 0;
+    for (let i = 1; i < pts.length; i++) mm += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]);
+    mm *= 1.15; // slack and bends
+    if (away) {
+      const far = num(N.get(A.off?.where === 'away' ? l.from : l.to).ref.dist, 0) * 1000;
+      mm = Math.max(mm, far + 300);
+    }
+    out.push({ link: l, pts, away, mm, direct });
+  }
+  return out;
+}
+
+// Cable sizes people actually buy, in metres.
+const SIZES = { power: [0.3, 0.6, 1, 1.5, 1.8, 3, 5], usb: [0.15, 0.3, 0.5, 1, 1.5, 2, 3, 5], def: [0.15, 0.25, 0.5, 1, 1.5, 2, 3, 5, 7.5, 10, 15, 20, 25, 30, 50] };
+export function buyLen(kind, m) {
+  const s = SIZES[kind] || SIZES.def;
+  return s.find(x => x >= m - 1e-6) ?? Math.ceil(m);
+}
+export const fmtM = m => (m < 1 ? `${Math.round(m * 100)} cm` : `${+m.toFixed(1)} m`);
+export function cableLen(r) { const l = r.link; return num(l.len) > 0 ? num(l.len) : r.mm / 1000; }
+
+// Upstream path of a device: the power feed chain and the network uplinks, for highlighting.
+export function tracePath(b, ids) {
+  const F = feeds(b), on = new Set();
+  const up = new Map();
+  for (const l of b.links || []) if (l.kind === 'eth' && l.from && l.to) up.set(l.to, l);
+  for (const l of b.links || []) if (ids.has(l.from) || ids.has(l.to)) on.add(l.id);
+  for (const start of ids) for (const M of [F, up]) {
+    let id = start; const seen = new Set();
+    while (M.has(id) && !seen.has(id)) { seen.add(id); const l = M.get(id); on.add(l.id); id = l.from; }
+  }
+  return on;
+}
+
+// Cables for the built-in sample rack.
+export function sampleWiring(b) {
+  const by = t => b.items.find(i => i.type === t);
+  const sw = by('network'), sh = by('shelf'), das = by('storage'), pdu = by('power'), scr = by('screen'), patch = by('patch');
+  if (!sw || !sh || sh.contents.length < 2 || !das || !pdu || !scr) return b;
+  pdu.opts.outlets = 4; pdu.opts.maxW = 300; if (patch) patch.opts.cabled = 4;
+  const wall = { ...newOff('outlet'), name: 'Wall outlet' };
+  const modem = { ...newOff('modem'), name: 'Modem', ports: 'rj45, dc', dist: 4 };
+  const radio = { ...newOff('radio'), name: 'Zigbee USB radio', ports: 'usba', watts: 0.5 };
+  b.off = [wall, modem, radio];
+  const [a, c] = sh.contents; a.io = 'dc, rj45, 3x usba, hdmi'; c.io = 'dc, rj45, 2x usba';
+  const L = (kind, from, fp, to, tp, x = {}) => ({ ...newLink(kind, from, to), fp, tp, ...x });
+  b.links = [
+    L('power', wall.id, 'Outlet 1', pdu.id, 'Rear AC in'),
+    L('power', pdu.id, 'Outlet 1', sw.id, 'Rear DC', { adapter: 'brick' }),
+    L('power', pdu.id, 'Outlet 2', a.id, 'DC', { adapter: 'brick' }),
+    L('power', pdu.id, 'Outlet 3', c.id, 'DC', { adapter: 'brick' }),
+    L('power', pdu.id, 'Outlet 4', das.id, 'Rear DC', { adapter: 'brick' }),
+    L('eth', modem.id, 'RJ45', sw.id, 'Port 8'),
+    L('eth', sw.id, 'Port 5', a.id, 'RJ45'),
+    L('eth', sw.id, 'Port 6', c.id, 'RJ45'),
+    L('usb', a.id, 'USB-A 1', scr.id, 'Rear USB-C'),
+    L('video', a.id, 'HDMI', scr.id, 'Rear HDMI'),
+    L('usb', a.id, 'USB-A 2', das.id, 'Rear USB-C', { bus: false }),
+    L('usb', c.id, 'USB-A 1', radio.id, 'USB-A'),
+  ];
+  return b;
+}

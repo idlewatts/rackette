@@ -234,7 +234,7 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
     if (state.sel) { ids.add(state.sel); const it = b.items.find(i => i.id === state.sel); if (it && canHold(it.type)) for (const c of it.contents) ids.add(c.id); }
     const lit = ids.size ? tracePath(b, ids) : null;
     const frontPort = (id, idx) => { const pm = portMap.get(id), p = pm?.ports[idx]; return p ? [p.x - PANEL_W / 2, pm.top - p.y, 2.5] : null; };
-    const mats = new Map();
+    const mats = new Map(), adapters = [];
     const mat = (c, op) => { const k = c + op; if (!mats.has(k)) mats.set(k, new THREE.MeshStandardMaterial({ color: c, roughness: 0.5, metalness: 0.05, transparent: op < 1, opacity: op, depthWrite: op >= 1 })); return mats.get(k); };
     for (const r of routes(b, frontPort)) {
       const l = r.link, pw = isPower(l);
@@ -246,10 +246,15 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
       const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, segs, (RADIUS[l.kind] || 2) * (lit && !dim ? 1.15 : 1), 8, false), mat(linkColor(l), op));
       tube.renderOrder = dim ? 1 : 3; cables.add(tube);
       if (l.adapter && !dim) {
-        const len = curve.getLength(), t = Math.min(0.3, 90 / Math.max(1, len)), at = curve.getPointAt(t);
-        const [w, h, d] = l.adapter === 'brick' ? [62, 30, 42] : [40, 40, 26];
+        // Inline on the cable, lengthwise, mid-run (behind the rack, not over the outlets); slide along the
+        // cable until clear of the other adapters so a busy PDU doesn't grow one big block.
+        const [w, h, d] = l.adapter === 'brick' ? [56, 24, 34] : [34, 34, 24];
+        const ts = [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82];
+        const t = ts.find(t => { const q = curve.getPointAt(t); return !adapters.some(a => a.distanceTo(q) < 62); }) ?? 0.5;
+        const at = curve.getPointAt(t), tan = curve.getTangentAt(t).normalize();
+        adapters.push(at);
         const box = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(l.adapter === 'brick' ? '#2b2d31' : '#e4e4e0', l.planned ? 0.5 : 1));
-        box.position.copy(at); cables.add(box);
+        box.position.copy(at); box.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), tan); cables.add(box);
       }
       if (r.away && !dim && state.labels) {
         const a = new THREE.Vector3(...r.pts[r.away[0]]), z = new THREE.Vector3(...r.pts[r.away[1]]);

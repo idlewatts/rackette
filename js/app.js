@@ -456,9 +456,11 @@ function storageSection(it) {
 }
 
 function contentsSection(it) {
+  const holders = [...build.items].filter(x => x !== it && canHold(x.type)).sort((a, b) => b.u - a.u);
+  const moveSel = holders.length ? `<select data-c="move" aria-label="Move to another unit" title="Move to another unit" class="mv"><option value="">Move…</option>${holders.map(x => `<option value="${x.id}">${esc(rangeLabel(build, x))} · ${esc(x.name || TYPES[x.type].label)}</option>`).join('')}</select>` : '';
   const boxes = it.contents.map((c, i) => `
     <div class="box" data-ci="${i}">
-      <div class="bh"><input type="text" data-c="name" value="${esc(c.name)}" placeholder="Item ${i + 1}" aria-label="Item name">
+      <div class="bh"><input type="text" data-c="name" value="${esc(c.name)}" placeholder="Item ${i + 1}" aria-label="Item name">${moveSel}
         <button class="ib" data-cact="up" aria-label="Move left" title="Move left"${i ? '' : ' disabled'}><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
         <button class="ib" data-cact="del" aria-label="Remove item" title="Remove"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
       <div class="dims"><label>Width mm<input type="number" data-c="w" value="${c.w}" min="5"></label><label>Height mm<input type="number" data-c="h" value="${c.h}" min="2"></label><label>Depth mm<input type="number" data-c="d" value="${c.d}" min="5"></label></div>
@@ -668,7 +670,7 @@ $('#insp').addEventListener('input', e => {
     change(() => { build[k] = k === 'depth' ? clamp(num(t.value, 250), 80, 1200) : t.value; if (k === 'name') syncBuildList(); }, { insp: false, coalesce: 'r' + k });
     return;
   }
-  if (t.dataset.c && it) {
+  if (t.dataset.c && it && t.dataset.c !== 'move') {
     const i = +t.closest('[data-ci]').dataset.ci, c = it.contents[i], k = t.dataset.c;
     if (k === 'link' && isUrl(t.value) && !c.name) { c.name = nameFromUrl(t.value); t.closest('.box').querySelector('[data-c=name]').value = c.name; }
     change(() => { c[k] = ['w', 'h', 'd'].includes(k) ? num(t.value, c[k]) : t.value; }, { insp: false, coalesce: sel + 'c' + i + k });
@@ -692,6 +694,15 @@ $('#insp').addEventListener('input', e => {
 });
 $('#insp').addEventListener('change', e => {
   const t = e.target, it = sel && find(sel); typingKey = null;
+  if (t.dataset.c === 'move' && it && t.value) { // same id, so its cables come along
+    const i = +t.closest('[data-ci]').dataset.ci, to = find(t.value), c = it.contents[i];
+    return change(() => {
+      it.contents.splice(i, 1); to.contents.push(c);
+      const need = Math.max(...contentsLayout(to).boxes.map(b => b.z + b.d / 2)) + 6;
+      if (num(to.depth) < need) to.depth = Math.min(Math.round(need), num(build.depth, 250));
+      toast(`Moved ${c.name || 'the item'} to ${to.name || TYPES[to.type].label}`);
+    });
+  }
   if (t.dataset.l) {
     const l = findLink(t.closest('[data-li]').dataset.li), k = t.dataset.l;
     if (t.type === 'checkbox') return change(() => { l[k] = t.checked; });
@@ -801,7 +812,13 @@ $('#insp').addEventListener('click', async e => {
     case 'unmodel': return change(() => { it.model = null; });
     case 'mauto': { const p = models.get(mkey(it.model)); if (!p) return; return change(() => { it.model.rot = autoOrient(p.parts, unitTarget(it)); }); }
     case 'mfitU': { const p = models.get(mkey(it.model)); if (!p) return; const sz = sizeOf(p.parts, rotMatrix(it.model.rot, num(it.model.scale, 1) || 1)); return moveTo(it, it.u, Math.max(1, Math.ceil((sz[1] - 1) / U))); }
-    case 'addc': return change(() => { it.contents.push(newContent()); if (!xray && it.type !== 'shelf') toast('Turn on X-ray to see items behind the panel'); });
+    case 'addc': return change(() => {
+      const c = newContent(); it.contents.push(c);
+      // Make room behind the panel (a screen is only its display module deep) so the item fits in the same U.
+      const need = Math.max(...contentsLayout(it).boxes.map(b => b.z + b.d / 2)) + 6;
+      if (num(it.depth) < need) it.depth = Math.min(Math.round(need), num(build.depth, 250));
+      if (!xray && it.type !== 'shelf') toast('Turn on X-ray to see items behind the panel');
+    });
     case 'fitU': return moveTo(it, it.u, gridLayout(it).need);
     case 'copy': return copyParts();
   }

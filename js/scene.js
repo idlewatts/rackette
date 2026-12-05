@@ -123,6 +123,7 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
         // open tray: floor, sides, back (+ lid for covered storage)
         const tm = std(body, { xo: 0.2 }), add = (w, h, d, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), tm); m.position.set(x, y, z); g.add(m); };
         add(bw, 1.5, depth, 0, y0 + 0.75, -depth / 2);
+        if (it.type === 'screen') { const sd = TYPES.screen.depth; add(bw, hh - 1.5, sd - 2.5, 0, cy + 0.75, -(sd - 2.5) / 2 - 2.5); } // display module
         if (it.type === 'storage') { add(1.5, hh - 1, depth, -bw / 2 + 0.75, cy, -depth / 2); add(1.5, hh - 1, depth, bw / 2 - 0.75, cy, -depth / 2); if (it.opts.cover !== 'open') add(bw, 1.2, depth, 0, y0 + hh - 0.6, -depth / 2); }
         if (it.type === 'storage' || it.io.back) {
           const bt = canvasTex('b' + it.id + it.io.back + it.color + it.h + (it.type === 'power' ? JSON.stringify(it.opts) : ''), () => drawBack(it, bw, hh - 1));

@@ -49,7 +49,9 @@ export const TYPES = {
 for (const k in TYPES) TYPES[k].icon = I[k];
 
 // Types whose unit can carry items sitting behind the panel.
-export const canHold = t => t !== 'storage' && t !== 'screen' && t !== 'fan';
+export const canHold = t => t !== 'storage' && t !== 'fan';
+// Where items behind the panel start (mm from the front): behind a screen's display module, else just behind the panel.
+export const holdFrom = it => (it.type === 'screen' ? TYPES.screen.depth + 4 : 6);
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -238,14 +240,14 @@ export const gridLayout = it => (it.type === 'fan' ? fanLayout(it) : driveLayout
 // Packs boxes left to right along the shelf; a box that does not fit the width starts a new row further back.
 export function contentsLayout(it) {
   const hh = it.h * U - GAP - 3, maxW = INNER_W - 6;
-  const out = []; let x = -maxW / 2, z = 6, rowD = 0, warn = [];
+  const out = []; let x = -maxW / 2, z = holdFrom(it), rowD = 0, warn = [];
   for (const c of it.contents) {
     const w = clamp(num(c.w, 100), 5, 600), d = clamp(num(c.d, 100), 5, 900), h = clamp(num(c.h, 30), 2, 900);
     if (x + w > maxW / 2 + 0.01 && x > -maxW / 2) { x = -maxW / 2; z += rowD + 6; rowD = 0; }
     out.push({ c, w, h, d, x: x + w / 2, z: z + d / 2 });
     if (w > maxW) warn.push(`${c.name || 'An item'} is ${Math.round(w)} mm wide; the shelf takes ${Math.round(maxW)} mm`);
     if (h > hh) warn.push(`${c.name || 'An item'} is ${Math.round(h)} mm tall; ${it.h}U leaves ${Math.round(hh)} mm`);
-    if (z + d > num(it.depth, 200) + 0.01) warn.push(`${c.name || 'An item'} runs past the ${Math.round(num(it.depth))} mm shelf depth`);
+    if (z + d > num(it.depth, 200) + 0.01) warn.push(`${c.name || 'An item'} runs past the ${Math.round(num(it.depth))} mm depth`);
     x += w + 4; rowD = Math.max(rowD, d);
   }
   return { boxes: out, warn };

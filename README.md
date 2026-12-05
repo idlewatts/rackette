@@ -1,4 +1,4 @@
-# Rackette
+# <img src="icon.svg" width="36" alt="" align="top"> Rackette
 
 Plan a 10-inch homelab rack in 3D, right in your browser. Stack your gear, place devices beside the rack, and run power, network and USB cables to see total power draw, how cables are routed and what to buy.
 
@@ -37,6 +37,8 @@ docker build -t rackette . && docker run -p 8080:8080 --read-only --tmpfs /tmp r
 - `js/models.js`: STL / 3MF loading and auto-orientation
 - `js/app.js`: the UI
 - `vendor/three`: three.js r187 (MIT), STLLoader and fflate
+
+The logo is a piece of racchette, the little racket-shaped pasta.
 
 ## License
 

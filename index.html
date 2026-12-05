@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rackette</title>
 <meta name="description" content="Plan a 10-inch homelab rack in 3D: stack units, lay out drives, run power and network cables, and attach photos of the real parts.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='4' y='2' width='16' height='20' rx='2' fill='%231d1f22'/%3E%3Crect x='6' y='5' width='12' height='3' rx='.5' fill='%234d9bff'/%3E%3Crect x='6' y='10' width='12' height='3' rx='.5' fill='%233fcf9a'/%3E%3Crect x='6' y='15' width='12' height='3' rx='.5' fill='%23ffad5c'/%3E%3C/svg%3E">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="css/app.css">
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }</script>
 </head>
 <body>
 <header class="bar">
-  <a class="brand" href="./" aria-label="Rackette"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2"/><rect x="6.5" y="5" width="11" height="3" rx=".5" class="a"/><rect x="6.5" y="10.5" width="11" height="3" rx=".5" class="b"/><rect x="6.5" y="16" width="11" height="3" rx=".5" class="c"/></svg><span>Rackette</span></a>
+  <a class="brand" href="./" aria-label="Rackette"><img src="icon.svg" alt="" width="24" height="24"><span>Rackette</span></a>
   <select id="builds" aria-label="Saved racks"></select>
   <button class="ib" id="menuBtn" aria-label="Rack menu" title="Rack menu"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
   <span class="sp"></span>

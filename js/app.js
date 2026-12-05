@@ -5,7 +5,7 @@ import * as store from './store.js';
 import { createView } from './scene.js';
 import { VENT_STYLES } from './faces.js';
 import { parseModel, isModelFile, autoOrient, sizeOf, rotMatrix, toB64, fromB64, mkey } from './models.js';
-import { OFF, KINDS, ADAPTERS, WHERE, newOff, newLink, normalizeWiring, pruneLinks, nodes, owner, portsOf, powerTree, netTree, supplyOf,
+import { OFF, KINDS, ADAPTERS, WHERE, plugOf, newOff, newLink, normalizeWiring, pruneLinks, nodes, owner, portsOf, powerTree, netTree, supplyOf,
   wiringWarnings, routes, buyLen, fmtM, cableLen, linkColor, sampleWiring } from './wiring.js';
 
 const $ = s => document.querySelector(s);
@@ -325,6 +325,7 @@ function renderInsp() {
     ${cablesSection(ids, it.contents.length && canHold(it.type) ? it.contents[0].id : it.id)}
     <div class="sec"><h3>Cost & power</h3>
       <div class="f2">${field('Price $', `<input type="number" data-k="price" value="${esc(it.price)}" min="0" step="1" aria-label="Price">`)}${field('Watts', `<input type="number" data-k="watts" value="${esc(it.watts)}" min="0" step="1" aria-label="Watts">`)}</div>
+      ${it.type === 'power' || it.type === 'ups' ? '' : field('Power in', seg('psu', it.psu || '', ADAPTERS))}
       ${field('Notes', `<textarea data-k="notes" rows="2" aria-label="Notes">${esc(it.notes)}</textarea>`)}
     </div>
     ${warns.length ? `<div class="sec">${warns.map(w => `<p class="note w">${esc(w)}</p>`).join('')}</div>` : ''}`;
@@ -387,7 +388,7 @@ function typeSection(it) {
     storage: () => storageSection(it),
     fan: () => fanSection(it),
     compute: () => field('Kind', seg('opts.kind', o.kind, [['Mini PC', 'Mini PC'], ['SBC', 'SBC'], ['Server', 'Server'], ['Blades', 'Blades']])) + field('Nodes', stepper('opts.nodes', o.nodes, 'Nodes side by side')),
-    power: () => field('Outlets', stepper('opts.outlets', o.outlets, 'Outlets')) + field('Type', seg('opts.style', o.style, [['us', 'US'], ['eu', 'EU'], ['uk', 'UK'], ['usb', 'USB-C PD']])) + field('Max W', `<input type="number" data-k="opts.maxW" value="${esc(o.maxW)}" min="0" step="10" placeholder="Rated load">`),
+    power: () => field('Outlets', stepper('opts.outlets', o.outlets, 'Outlets')) + field('Outlets on', seg('opts.face', o.face === 'rear' ? 'rear' : 'front', [['front', 'Front'], ['rear', 'Rear']])) + field('Type', seg('opts.style', o.style, [['us', 'US'], ['eu', 'EU'], ['uk', 'UK'], ['usb', 'USB-C PD']])) + field('Max W', `<input type="number" data-k="opts.maxW" value="${esc(o.maxW)}" min="0" step="10" placeholder="Rated load">`),
     ups: () => field('Outlets', stepper('opts.outlets', o.outlets, 'Outlets')) + field('Max W', `<input type="number" data-k="opts.maxW" value="${esc(o.maxW)}" min="0" step="10" placeholder="Rated watts">`),
     shelf: () => field('Front', seg('opts.lip', o.lip === 'vent' ? 'vslot' : o.lip, [['open', 'Open'], ...VENT_STYLES])) + (o.lip !== 'open' ? holeSize(o) : ''),
     blank: () => field('Style', seg('opts.style', o.style, [['solid', 'Solid'], ...VENT_STYLES, ['brush', 'Brush strip']])) + (VENT_STYLES.some(v => v[0] === o.style) ? holeSize(o) : '') + `<p class="note">For an exact printed design, drop its STL or 3MF above. With a multi-plate 3MF you pick the plate.</p>`,
@@ -453,6 +454,7 @@ function contentsSection(it) {
         ${c.img && photoUrl(c.img) ? `<img alt="" src="${photoUrl(c.img)}">` : ''}<button class="btn sm" data-cact="photo">${c.img ? 'Photo ✓' : 'Photo'}</button><button class="btn sm" data-cact="model" title="Attach an STL or 3MF">${c.model ? 'Model ✓' : 'STL/3MF'}</button></div>
       ${c.model ? `<div class="bt" style="margin-top:6px"><span class="note" style="margin:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.model.name)}</span><button class="btn sm" data-cact="crot" data-ax="0">↻X</button><button class="btn sm" data-cact="crot" data-ax="1">↻Y</button><button class="btn sm" data-cact="crot" data-ax="2">↻Z</button><button class="btn sm bad" data-cact="cunmodel" aria-label="Remove model">✕</button></div>` : ''}
       <div class="f2" style="margin-top:6px"><input type="number" data-c="price" value="${esc(c.price)}" placeholder="Price $" aria-label="Price"><input type="number" data-c="watts" value="${esc(c.watts)}" placeholder="Watts" aria-label="Watts"></div>
+      <div class="segi" role="group" aria-label="Power in" style="margin-top:6px">${ADAPTERS.map(([v, l]) => `<button type="button" data-seg="c.psu" data-v="${v}" class="${(c.psu || '') === v ? 'on' : ''}" aria-pressed="${(c.psu || '') === v}">${l}</button>`).join('')}</div>
     </div>`).join('');
   return `<div class="sec"><h3>Behind the panel <span class="sp"></span><button class="btn sm" data-act="addc">+ Item</button></h3>
     ${boxes || `<p class="note">Nothing on this ${it.type === 'shelf' ? 'shelf' : 'unit'} yet. Add mini PCs, a router or a hub that sits behind the panel.</p>`}
@@ -495,7 +497,7 @@ function cablesSection(ids, end) {
       <span class="lt"><b>${KINDS[l.kind].short}${l.poe && l.kind === 'eth' ? '+PoE' : ''}</b> ${who ? who + ' ' : ''}${selfFrom ? '→' : '←'} ${on ? esc(on.name) : '<i>choose</i>'}${op ? ` · ${esc(op)}` : ''}</span>
       <small>${l.planned ? 'planned · ' : ''}${w ? W(w) + ' · ' : ''}${r ? fmtM(cableLen(r)) : ''}</small></button>`;
     if (openLink !== l.id) return `<div class="lk" data-li="${l.id}">${head}</div>`;
-    const kindSpecific = l.kind === 'power' ? field('Plug', lseg('adapter', l.adapter, ADAPTERS))
+    const kindSpecific = l.kind === 'power' ? field('Plug', lseg('psu', plugOf(l, N), ADAPTERS)) + (N.get(l.to) ? `<p class="note" style="margin:-3px 0 7px">Set on ${esc(N.get(l.to).name)}. Bricks on a rack PDU sit in the tray behind it.</p>` : '')
       : l.kind === 'eth' ? field('', `<label class="chk"><input type="checkbox" data-l="poe"${l.poe ? ' checked' : ''}> PoE powers the far end</label>`)
       : l.kind === 'usb' ? field('', `<label class="chk"><input type="checkbox" data-l="bus"${l.bus !== false ? ' checked' : ''}> Powered by the USB port</label>`) : '';
     return `<div class="lk open" data-li="${l.id}">${head}<div class="lb">
@@ -540,6 +542,7 @@ function renderOff(o) {
     ${cablesSection(new Set([o.id]), o.id)}
     <div class="sec"><h3>Cost & power</h3>
       <div class="f2">${field('Price $', `<input type="number" data-o="price" value="${esc(o.price)}" min="0" step="1" aria-label="Price">`)}${field('Watts', `<input type="number" data-o="watts" value="${esc(o.watts)}" min="0" step="0.5" aria-label="Watts">`)}</div>
+      ${supplies ? '' : field('Power in', `<div class="segi" role="group">${ADAPTERS.map(([v, l]) => `<button type="button" data-oseg="psu" data-v="${v}" class="${(o.psu || '') === v ? 'on' : ''}" aria-pressed="${(o.psu || '') === v}">${l}</button>`).join('')}</div>`)}
       ${field('Notes', `<textarea data-o="notes" rows="2" aria-label="Notes">${esc(o.notes)}</textarea>`)}
     </div>
     ${ww.length ? `<div class="sec">${ww.map(w => `<p class="note w">${esc(w)}</p>`).join('')}</div>` : ''}`;
@@ -560,7 +563,7 @@ function powerSection() {
     if (s.maxW) cap.push(`${Math.round(mains.reduce((a, l) => a + T.draw.get(l.to), 0))}/${s.maxW} W`);
     if (poe.length) cap.push(`PoE ${Math.round(poe.reduce((a, l) => a + T.draw.get(l.to), 0))}${s.poeW ? '/' + s.poeW : ''} W`);
     const over = (s.outlets && mains.length > s.outlets) || (s.maxW && T.draw.get(id) - n.watts > s.maxW);
-    rows.push(`<button type="button" class="tn${via?.planned ? ' plan' : ''}" data-pick="${owner(n)}" style="--d:${d};--t:${n.tint}"><i></i><span>${esc(n.name)}${via ? `<em>${via.kind === 'eth' ? 'PoE' : via.kind === 'usb' ? 'USB' : via.adapter === 'brick' ? 'brick' : via.adapter === 'charger' ? 'charger' : ''}${via.fp ? ` · ${esc(via.fp)}` : ''}</em>` : ''}${cap.length ? `<em class="${over ? 'w' : ''}">${cap.join(' · ')}</em>` : ''}</span><b>${W(T.draw.get(id))}</b></button>`);
+    rows.push(`<button type="button" class="tn${via?.planned ? ' plan' : ''}" data-pick="${owner(n)}" style="--d:${d};--t:${n.tint}"><i></i><span>${esc(n.name)}${via ? `<em>${via.kind === 'eth' ? 'PoE' : via.kind === 'usb' ? 'USB' : via.kind === 'power' && n.psu === 'brick' ? 'brick' : via.kind === 'power' && n.psu === 'charger' ? 'charger' : ''}${via.fp ? ` · ${esc(via.fp)}` : ''}</em>` : ''}${cap.length ? `<em class="${over ? 'w' : ''}">${cap.join(' · ')}</em>` : ''}</span><b>${W(T.draw.get(id))}</b></button>`);
     for (const l of ks) walk(l.to, d + 1, l, seen);
   };
   const seen = new Set();
@@ -585,12 +588,12 @@ function networkSection() {
   return `<div class="sec"><h3>Network</h3><div class="tree">${rows.join('')}</div>${other ? `<h3 style="margin:10px 0 6px">USB & video</h3><div class="tree">${other}</div>` : ''}</div>`;
 }
 function cableBuy() {
-  const groups = new Map(); let bricks = 0, chargers = 0;
+  const groups = new Map(), N = nodes(build); let bricks = 0, chargers = 0;
   for (const r of routes(build)) {
     const l = r.link, m = buyLen(l.kind, cableLen(r)), k = l.kind + (l.planned ? 'p' : '');
     if (!groups.has(k)) groups.set(k, { kind: l.kind, planned: l.planned, sizes: new Map() });
     const g = groups.get(k); g.sizes.set(m, (g.sizes.get(m) || 0) + 1);
-    if (l.adapter === 'brick') bricks++; if (l.adapter === 'charger') chargers++;
+    const p = plugOf(l, N); if (p === 'brick') bricks++; if (p === 'charger') chargers++;
   }
   const lines = [...groups.values()].sort((a, b) => a.planned - b.planned).map(g => ({ g, text: `${KINDS[g.kind].label}${g.planned ? ' (planned)' : ''}: ${[...g.sizes].sort((a, b) => a[0] - b[0]).map(([m, n]) => `${n} × ${fmtM(m)}`).join(', ')}` }));
   if (bricks || chargers) lines.push({ text: `Plugs: ${[bricks ? `${bricks} power brick${bricks > 1 ? 's' : ''}` : '', chargers ? `${chargers} USB charger${chargers > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ')} need${bricks + chargers === 1 ? 's' : ''} outlet space` });
@@ -726,7 +729,11 @@ $('#insp').addEventListener('click', async e => {
   const b = e.target.closest('button,[data-drop]'); if (!b) return;
   const it = sel && find(sel);
   if (b.dataset.pick) return select(b.dataset.pick);
-  if (b.dataset.lseg) { const l = findLink(b.closest('[data-li]').dataset.li); return change(() => { l[b.dataset.lseg] = b.dataset.v; }); }
+  if (b.dataset.lseg) {
+    const l = findLink(b.closest('[data-li]').dataset.li);
+    if (b.dataset.lseg === 'psu') { const n = nodes(build).get(l.to); return n && change(() => { n.ref.psu = b.dataset.v; }); }
+    return change(() => { l[b.dataset.lseg] = b.dataset.v; });
+  }
   if (b.dataset.lact) {
     const l = findLink(b.closest('[data-li]').dataset.li); if (!l) return;
     if (b.dataset.lact === 'toggle') { openLink = openLink === l.id ? null : l.id; return renderInsp(); }
@@ -749,7 +756,7 @@ $('#insp').addEventListener('click', async e => {
     const k = b.dataset.seg, v = b.dataset.v;
     if (k.startsWith('r.')) return change(() => { build[k.slice(2)] = v; });
     if (k === 'm.mode') return change(() => { it.model.mode = v; delete it.model.replace; });
-    if (k === 'c.color') { const c = it.contents[+b.closest('[data-ci]').dataset.ci]; return change(() => { c.color = v; }); }
+    if (k === 'c.color' || k === 'c.psu') { const c = it.contents[+b.closest('[data-ci]').dataset.ci]; return change(() => { c[k.slice(2)] = v; }); }
     if (k === 'opts.grid') return change(() => {
       if (v === 'auto') it.opts.grid = 'auto';
       else { const L = gridLayout(it); it.opts.grid = 'grid'; it.opts.cols = Math.max(1, L.cols); it.opts.rows = Math.max(1, L.rows); }

@@ -11,7 +11,9 @@ export const KINDS = {
   video: { label: 'HDMI / DP', short: 'Video', color: '#8a9199' },
   other: { label: 'Other', short: 'Other', color: '#b5bac1' },
 };
-export const ADAPTERS = [['', 'Cord'], ['brick', 'Power brick'], ['charger', 'USB charger']];
+export const ADAPTERS = [['', 'No brick'], ['brick', 'Power brick'], ['charger', 'USB charger']];
+// The plug a power cable ends in: the powered device's own setting.
+export const plugOf = (l, N) => (l.kind === 'power' ? N.get(l.to)?.psu || '' : '');
 
 const I = {
   outlet: 'M7 3h10v18H7zM10 8v3M14 8v3M12 15h.01',
@@ -50,6 +52,12 @@ export function newOff(kind = 'device') {
 export function normalizeWiring(b) {
   b.off = (b.off || []).filter(o => o && OFF[o.kind]).map(o => ({ ...newOff(o.kind), ...o, id: o.id || uid() }));
   b.links = (b.links || []).filter(l => l && KINDS[l.kind]).map(l => ({ ...newLink(l.kind), ...l, id: l.id || uid() }));
+  // The brick used to be set per cable; it now belongs to the device it powers.
+  const N = nodes(b);
+  for (const l of b.links) {
+    if (l.adapter && l.kind === 'power') { const n = N.get(l.to); if (n && !n.ref.psu) n.ref.psu = l.adapter; }
+    delete l.adapter;
+  }
   return b;
 }
 // Drop cables whose device is gone.
@@ -58,7 +66,7 @@ export function pruneLinks(b) {
   b.links = (b.links || []).filter(l => (!l.from || N.has(l.from)) && (!l.to || N.has(l.to)));
 }
 export function newLink(kind = 'eth', from = '', to = '') {
-  return { id: uid(), kind, from, fp: '', to, tp: '', poe: false, bus: true, adapter: '', len: '', color: '', planned: false, note: '' };
+  return { id: uid(), kind, from, fp: '', to, tp: '', poe: false, bus: true, len: '', color: '', planned: false, note: '' };
 }
 export const linkColor = l => l.color || KINDS[l.kind]?.color || KINDS.other.color;
 // Does this cable also power the device at its far end?
@@ -71,10 +79,10 @@ export function nodes(b) {
   const m = new Map();
   for (const it of b.items) {
     const T = TYPES[it.type];
-    m.set(it.id, { id: it.id, kind: 'item', ref: it, unit: it, name: it.name || T.label, watts: num(it.watts), tint: T.tint, icon: T.icon });
-    if (canHold(it.type)) for (const c of it.contents) m.set(c.id, { id: c.id, kind: 'content', ref: c, unit: it, name: c.name || 'Item', watts: num(c.watts), tint: T.tint, icon: TYPES.compute.icon });
+    m.set(it.id, { id: it.id, kind: 'item', ref: it, unit: it, name: it.name || T.label, psu: it.psu || '', watts: num(it.watts), tint: T.tint, icon: T.icon });
+    if (canHold(it.type)) for (const c of it.contents) m.set(c.id, { id: c.id, kind: 'content', ref: c, unit: it, name: c.name || 'Item', psu: c.psu || '', watts: num(c.watts), tint: T.tint, icon: TYPES.compute.icon });
   }
-  for (const o of b.off || []) { const K = OFF[o.kind] || OFF.device; m.set(o.id, { id: o.id, kind: 'off', ref: o, name: o.name || K.label, watts: num(o.watts), tint: K.tint, icon: K.icon }); }
+  for (const o of b.off || []) { const K = OFF[o.kind] || OFF.device; m.set(o.id, { id: o.id, kind: 'off', ref: o, name: o.name || K.label, psu: o.psu || '', watts: num(o.watts), tint: K.tint, icon: K.icon }); }
   return m;
 }
 // The unit or off-rack device to select for a node.
@@ -99,7 +107,7 @@ export function portsOf(n) {
       for (let i = 0; i < clamp(num(o.sfp), 0, 8); i++) out.push({ label: `SFP ${i + 1}`, face: 'front' });
     }
     if (it.type === 'patch') for (let i = 0; i < clamp(num(o.ports), 0, 48); i++) out.push({ label: `Port ${i + 1}`, face: 'front', idx: i });
-    if (it.type === 'power') for (let i = 0; i < clamp(num(o.outlets), 0, 12); i++) out.push({ label: `${o.style === 'usb' ? 'USB-C' : 'Outlet'} ${i + 1}`, face: 'front', slot: i, of: num(o.outlets) });
+    if (it.type === 'power') for (let i = 0; i < clamp(num(o.outlets), 0, 12); i++) out.push({ label: `${o.style === 'usb' ? 'USB-C' : 'Outlet'} ${i + 1}`, face: o.face === 'rear' ? 'rear' : 'front', slot: i, of: num(o.outlets) });
     if (it.type === 'ups') for (let i = 0; i < clamp(num(o.outlets), 0, 12); i++) out.push({ label: `Outlet ${i + 1}`, face: 'rear' });
     out.push(...named(parsePorts(it.io.front), 'Front ', 'front'), ...named(parsePorts(it.io.back), 'Rear ', 'rear'));
   } else if (n.kind === 'content') {
@@ -238,6 +246,29 @@ export function offLayout(b) {
   return out;
 }
 
+// Bricks and chargers on PDU outlets sit in a tray in the PDU's unit, behind its body: columns across,
+// rows going back, then stacked. Returns linkId -> { x, y, z, w, h, d, psu, zIn } (zIn: where the AC lead enters).
+export const BRICK = { brick: [34, 24, 62], charger: [30, 28, 30] };
+export function trayLayout(b) {
+  const N = nodes(b), D = clamp(num(b.depth, 250), 80, 1200), out = new Map(), per = new Map();
+  for (const l of b.links || []) {
+    const src = N.get(l.from), psu = plugOf(l, N);
+    if (!psu || src?.kind !== 'item' || src.ref.type !== 'power' || !N.has(l.to)) continue;
+    if (!per.has(src.id)) per.set(src.id, []);
+    per.get(src.id).push([l, psu]);
+  }
+  for (const [id, list] of per) {
+    const it = N.get(id).ref, y0 = (it.u - 1) * U + GAP / 2;
+    const zIn = -(Math.min(clamp(num(it.depth, 70), 2, 1200), D - 90) + 8);
+    const cols = Math.max(1, Math.floor((INNER_W - 24) / 40)), rows = Math.max(1, Math.floor((D + zIn - 8) / 70));
+    list.forEach(([l, psu], i) => {
+      const [w, h, d] = BRICK[psu] || BRICK.brick, c = i % cols, r = Math.floor(i / cols) % rows, lay = Math.floor(i / (cols * rows));
+      out.set(l.id, { x: -INNER_W / 2 + 12 + 20 + c * 40, y: y0 + 1 + h / 2 + lay * (h + 2), z: zIn - 6 - r * 70 - d / 2, w, h, d, psu, zIn });
+    });
+  }
+  return out;
+}
+
 const add3 = (p, n, s) => [p[0] + n[0] * s, p[1] + n[1] * s, p[2] + n[2] * s];
 const spread = (i, n, w) => (n <= 1 ? 0 : -w / 2 + (w * i) / (n - 1));
 
@@ -245,7 +276,7 @@ const spread = (i, n, w) => (n <= 1 ? 0 : -w / 2 + (w * i) / (n - 1));
 // Returns [{ link, pts: [[x,y,z]...], away: [i, i+1] | null, mm }] with mm the estimated real length.
 export function routes(b, frontPort = () => null) {
   const N = nodes(b), H = b.units * U, D = clamp(num(b.depth, 250), 80, 1200), zL = -D - 16;
-  const OL = offLayout(b), out = [];
+  const OL = offLayout(b), TR = trayLayout(b), out = [];
   const faceCount = new Map(), faceIdx = new Map(), lane = { L: 0, R: 0, C: 0 };
   const ends = [];
   for (const l of b.links || []) {
@@ -281,36 +312,46 @@ export function routes(b, frontPort = () => null) {
       const x = e.port?.slot != null ? spread(e.port.slot, e.port.of, INNER_W - 60) : spread(k, cnt, INNER_W - 60);
       return { p: [x, y0 + hh / 2, 2.5], nrm: [0, 0, 1] };
     }
-    return { p: [spread(k, cnt, INNER_W - 40), y0 + hh / 2, -clamp(num(it.depth, 100), 2, 1200)], nrm: [0, 0, -1] };
+    // Rear outlets read left to right from behind, so outlet 1 is at +x.
+    const rx = e.port?.slot != null ? -spread(e.port.slot, e.port.of, INNER_W - 60) : spread(k, cnt, INNER_W - 40);
+    return { p: [rx, y0 + hh / 2, -clamp(num(it.depth, 100), 2, 1200)], nrm: [0, 0, -1] };
   }
   for (const [l, pair] of ends) {
     const A = anchor(pair[0]), B = anchor(pair[1]);
     const side = l.kind === 'power' ? 'L' : l.kind === 'eth' ? 'R' : 'C', k = lane[side]++;
     const lx = side === 'L' ? -INNER_W / 2 + 8 + (k % 7) * 5 : side === 'R' ? INNER_W / 2 - 8 - (k % 7) * 5 : 28 + (k % 6) * 5;
     let pts, away = null, direct = false;
-    if (A.off && B.off) {
+    const chain = (E, sx) => {
+      const p = E.p, n = E.nrm, p1 = add3(p, n, 12);
+      if (E.off) {
+        const L = E.off;
+        if (L.where === 'left' || L.where === 'right') { // back behind the side row, then along it to the lane
+          const zs = Math.min(OL.sideBack[L.where], p1[2]), ey = Math.max(p[1], 12);
+          return [p, p1, [p[0], ey, zs], [lx, ey, zs], [lx, ey, zL]];
+        }
+        if (L.where === 'top') return [p, p1, [p[0], p[1], zL], [lx, p[1], zL]];
+        return [p, p1, [p[0], p[1] + 10, zL - 40], [lx, p[1] + 10, zL]];
+      }
+      if (n[2] > 0) { // front port: out, round the side, back along the rack to the lane
+        const sx2 = (sx || 1) * (OUTER + 10);
+        return [p, [p[0], p[1], p[2] + 14], [sx2, p[1], p[2] + 14], [sx2, p[1], zL], [lx, p[1], zL]];
+      }
+      return [p, p1, [p[0], p[1], zL], [lx, p[1], zL]];
+    };
+    const tray = TR.get(l.id);
+    if (tray) { // PDU outlet -> brick in the tray behind the PDU -> DC lead to the device
+      const p = A.p, ty = tray.y, front = tray.z + tray.d / 2, back = tray.z - tray.d / 2;
+      const ac = A.nrm[2] > 0
+        ? [p, [p[0], p[1], p[2] + 14], [-(OUTER + 10), p[1], p[2] + 14], [-(OUTER + 10), p[1], tray.zIn], [tray.x, ty, tray.zIn], [tray.x, ty, front]]
+        : [p, [p[0], p[1], tray.zIn], [tray.x, ty, tray.zIn], [tray.x, ty, front]];
+      pts = [...ac, [tray.x, ty, back], [tray.x, ty, zL], [lx, ty, zL], ...chain(B, -1).reverse()];
+      if (B.off?.where === 'away') away = [pts.length - 3, pts.length - 2];
+    } else if (A.off && B.off) {
       const a1 = add3(A.p, A.nrm, 18), b1 = add3(B.p, B.nrm, 18);
       const mid = [(a1[0] + b1[0]) / 2, Math.max(FLOOR + 3, Math.min(a1[1], b1[1]) - 30), (a1[2] + b1[2]) / 2];
       pts = [A.p, a1, mid, b1, B.p]; direct = true;
       if (A.off.where === 'away' || B.off.where === 'away') away = A.off.where === 'away' ? [1, 2] : [2, 3];
     } else {
-      const chain = (E, sx) => {
-        const p = E.p, n = E.nrm, p1 = add3(p, n, 12);
-        if (E.off) {
-          const L = E.off;
-          if (L.where === 'left' || L.where === 'right') { // back behind the side row, then along it to the lane
-            const zs = Math.min(OL.sideBack[L.where], p1[2]), ey = Math.max(p[1], 12);
-            return [p, p1, [p[0], ey, zs], [lx, ey, zs], [lx, ey, zL]];
-          }
-          if (L.where === 'top') return [p, p1, [p[0], p[1], zL], [lx, p[1], zL]];
-          return [p, p1, [p[0], p[1] + 10, zL - 40], [lx, p[1] + 10, zL]];
-        }
-        if (n[2] > 0) { // front port: out, round the side, back along the rack to the lane
-          const sx2 = (sx || 1) * (OUTER + 10);
-          return [p, [p[0], p[1], p[2] + 14], [sx2, p[1], p[2] + 14], [sx2, p[1], zL], [lx, p[1], zL]];
-        }
-        return [p, p1, [p[0], p[1], zL], [lx, p[1], zL]];
-      };
       const sx = Math.sign(lx) || 1, ca = chain(A, sx), cb = chain(B, sx).reverse();
       pts = [...ca, ...cb];
       const aw = A.off?.where === 'away' ? 'a' : B.off?.where === 'away' ? 'b' : null;
@@ -364,12 +405,13 @@ export function sampleWiring(b) {
   b.off = [wall, modem, radio];
   const [a, c] = sh.contents; a.io = 'dc, rj45, 3x usba, hdmi'; c.io = 'dc, rj45, 2x usba';
   const L = (kind, from, fp, to, tp, x = {}) => ({ ...newLink(kind, from, to), fp, tp, ...x });
+  for (const d of [sw, a, c, das]) d.psu = 'brick';
   b.links = [
     L('power', wall.id, 'Outlet 1', pdu.id, 'Rear AC in'),
-    L('power', pdu.id, 'Outlet 1', sw.id, 'Rear DC', { adapter: 'brick' }),
-    L('power', pdu.id, 'Outlet 2', a.id, 'DC', { adapter: 'brick' }),
-    L('power', pdu.id, 'Outlet 3', c.id, 'DC', { adapter: 'brick' }),
-    L('power', pdu.id, 'Outlet 4', das.id, 'Rear DC', { adapter: 'brick' }),
+    L('power', pdu.id, 'Outlet 1', sw.id, 'Rear DC'),
+    L('power', pdu.id, 'Outlet 2', a.id, 'DC'),
+    L('power', pdu.id, 'Outlet 3', c.id, 'DC'),
+    L('power', pdu.id, 'Outlet 4', das.id, 'Rear DC'),
     L('eth', modem.id, 'RJ45', sw.id, 'Port 8'),
     L('eth', sw.id, 'Port 5', a.id, 'RJ45'),
     L('eth', sw.id, 'Port 6', c.id, 'RJ45'),

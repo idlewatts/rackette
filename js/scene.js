@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { U, GAP, PANEL_W, INNER_W, HOLE_X, FRAMES, DRIVES, TYPES, CABLE_COLORS, cablePlan, driveLayout, contentsLayout, canHold, parsePorts, rangeLabel, uLabel, num, clamp } from './model.js';
 import { rotMatrix, mkey } from './models.js';
-import { OFF, KINDS, routes, offLayout, linkColor, tracePath, isPower, fmtM, cableLen } from './wiring.js';
+import { OFF, KINDS, routes, offLayout, trayLayout, plugOf, nodes, linkColor, tracePath, isPower, fmtM, cableLen } from './wiring.js';
 import { drawFace, drawBack, drawBoxFace, driveLabel, driveEnd, railTex, textSprite, shadowTex, panelColor, shade, lum } from './faces.js';
 
 const POST = 20, POST_X = INNER_W / 2 + POST / 2, OUTER = INNER_W / 2 + POST; // post centre x / outer half width
@@ -125,7 +125,7 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
         add(bw, 1.5, depth, 0, y0 + 0.75, -depth / 2);
         if (it.type === 'storage') { add(1.5, hh - 1, depth, -bw / 2 + 0.75, cy, -depth / 2); add(1.5, hh - 1, depth, bw / 2 - 0.75, cy, -depth / 2); if (it.opts.cover !== 'open') add(bw, 1.2, depth, 0, y0 + hh - 0.6, -depth / 2); }
         if (it.type === 'storage' || it.io.back) {
-          const bt = canvasTex('b' + it.id + it.io.back + it.color + it.h, () => drawBack(it, bw, hh - 1));
+          const bt = canvasTex('b' + it.id + it.io.back + it.color + it.h + (it.type === 'power' ? JSON.stringify(it.opts) : ''), () => drawBack(it, bw, hh - 1));
           const bm = std(0xffffff, { map: bt, xo: 0.4 }), m = new THREE.Mesh(new THREE.BoxGeometry(bw, hh - 1, 1.5), [tm, tm, tm, tm, tm, bm]);
           m.position.set(0, cy, -depth + 0.75); g.add(m);
         }
@@ -234,7 +234,7 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
     if (state.sel) { ids.add(state.sel); const it = b.items.find(i => i.id === state.sel); if (it && canHold(it.type)) for (const c of it.contents) ids.add(c.id); }
     const lit = ids.size ? tracePath(b, ids) : null;
     const frontPort = (id, idx) => { const pm = portMap.get(id), p = pm?.ports[idx]; return p ? [p.x - PANEL_W / 2, pm.top - p.y, 2.5] : null; };
-    const mats = new Map(), adapters = [];
+    const mats = new Map(), adapters = [], N = nodes(b), TR = trayLayout(b);
     const mat = (c, op) => { const k = c + op; if (!mats.has(k)) mats.set(k, new THREE.MeshStandardMaterial({ color: c, roughness: 0.5, metalness: 0.05, transparent: op < 1, opacity: op, depthWrite: op >= 1 })); return mats.get(k); };
     for (const r of routes(b, frontPort)) {
       const l = r.link, pw = isPower(l);
@@ -245,15 +245,21 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
       const segs = Math.min(400, 24 + r.pts.length * 14);
       const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, segs, (RADIUS[l.kind] || 2) * (lit && !dim ? 1.15 : 1), 8, false), mat(linkColor(l), op));
       tube.renderOrder = dim ? 1 : 3; cables.add(tube);
-      if (l.adapter && !dim) {
+      const plug = plugOf(l, N), tray = TR.get(l.id);
+      if (tray) { // mounted in the PDU's tray: always drawn, it's hardware
+        const box = new THREE.Mesh(new THREE.BoxGeometry(tray.w, tray.h, tray.d), mat(plug === 'charger' ? '#e4e4e0' : '#3a3d43', 1));
+        box.position.set(tray.x, tray.y, tray.z); cables.add(box);
+        const led = new THREE.Mesh(new THREE.BoxGeometry(4, 1, 4), mat(dim ? '#2c6b44' : '#43d17c', 1));
+        led.position.set(tray.x, tray.y + tray.h / 2 + 0.4, tray.z + tray.d / 2 - 6); cables.add(led);
+      } else if (plug && !dim) {
         // Inline on the cable, lengthwise, mid-run (behind the rack, not over the outlets); slide along the
-        // cable until clear of the other adapters so a busy PDU doesn't grow one big block.
-        const [w, h, d] = l.adapter === 'brick' ? [56, 24, 34] : [34, 34, 24];
+        // cable until clear of the other adapters.
+        const [w, h, d] = plug === 'brick' ? [56, 24, 34] : [34, 34, 24];
         const ts = [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82];
         const t = ts.find(t => { const q = curve.getPointAt(t); return !adapters.some(a => a.distanceTo(q) < 62); }) ?? 0.5;
         const at = curve.getPointAt(t), tan = curve.getTangentAt(t).normalize();
         adapters.push(at);
-        const box = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(l.adapter === 'brick' ? '#2b2d31' : '#e4e4e0', l.planned ? 0.5 : 1));
+        const box = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(plug === 'brick' ? '#3a3d43' : '#e4e4e0', l.planned ? 0.5 : 1));
         box.position.copy(at); box.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), tan); cables.add(box);
       }
       if (r.away && !dim && state.labels) {

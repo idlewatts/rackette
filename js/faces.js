@@ -304,29 +304,13 @@ const FACE = {
     }
   },
   power(g, it, c) {
-    const o = it.opts, n = clamp(Math.round(num(o.outlets, 4)), 1, 12);
     port(g, 'toggle', c.ix + 10, c.hh / 2, Math.min(1.4, (c.hh - 8) / 8), c.ink, '');
     led(g, c.ix + 10, c.hh / 2 - 8, '#e5483f', 0.8);
-    const ax = c.ix + 22, aw = c.iw - 26;
-    if (o.style === 'usb') {
-      const f = gridFit(n, 22, 14, aw, c.hh - 4);
-      const tw = f.cols * 22 * f.s, x0 = ax + (aw - tw) / 2, y0 = (c.hh - f.rows * 14 * f.s) / 2;
-      for (let i = 0; i < n; i++) {
-        const x = x0 + (i % f.cols) * 22 * f.s + 11 * f.s, y = y0 + Math.floor(i / f.cols) * 14 * f.s + 6 * f.s;
-        port(g, 'usbc', x, y, f.s * 1.2, c.ink, ''); text(g, 'PD', x, y + 5.4 * f.s, 2.4 * f.s, c.dim, 'center');
-      }
+    if (it.opts.face === 'rear') { // outlets on the back: the front is just the switch and a name
+      text(g, fit(g, it.name || 'PDU', c.iw - 40, 3.2), c.ix + 22, c.hh / 2, 3.2, c.dim, 'left');
       return;
     }
-    const sz = Math.min(c.hh - 6, 34), f = gridFit(n, sz + 4, sz + 4, aw, c.hh - 2);
-    const step = (sz + 4) * f.s, tw = f.cols * step, x0 = ax + (aw - tw) / 2, y0 = (c.hh - f.rows * step) / 2;
-    for (let i = 0; i < n; i++) {
-      const s = sz * f.s, x = x0 + (i % f.cols) * step + 2 * f.s, y = y0 + Math.floor(i / f.cols) * step + 2 * f.s;
-      g.fillStyle = '#e6e5df'; rr(g, x, y, s, s, o.style === 'eu' ? s / 2 : s * 0.18); g.fill();
-      g.fillStyle = '#1b1c1e';
-      if (o.style === 'eu') { for (const dx of [-0.2, 0.2]) { g.beginPath(); g.arc(x + s * (0.5 + dx), y + s / 2, s * 0.06, 0, 7); g.fill(); } }
-      else if (o.style === 'uk') { g.fillRect(x + s * 0.45, y + s * 0.18, s * 0.1, s * 0.22); g.fillRect(x + s * 0.22, y + s * 0.6, s * 0.2, s * 0.1); g.fillRect(x + s * 0.58, y + s * 0.6, s * 0.2, s * 0.1); }
-      else { g.fillRect(x + s * 0.3, y + s * 0.25, s * 0.08, s * 0.28); g.fillRect(x + s * 0.62, y + s * 0.25, s * 0.08, s * 0.32); g.beginPath(); g.arc(x + s * 0.5, y + s * 0.74, s * 0.07, Math.PI, 0); g.lineTo(x + s * 0.57, y + s * 0.82); g.lineTo(x + s * 0.43, y + s * 0.82); g.fill(); }
-    }
+    outlets(g, it.opts, c.ix + 22, c.iw - 26, c.hh, c.ink, c.dim);
   },
   shelf(g, it, c) {
     const lip = Math.min(10, c.hh * 0.3);
@@ -361,6 +345,30 @@ const FACE = {
   },
 };
 
+// A PDU's outlets (or USB-C PD ports) spread over x..x+w on a strip hh tall.
+function outlets(g, o, ax, aw, hh, ink, dim) {
+  const n = clamp(Math.round(num(o.outlets, 4)), 1, 12);
+  if (o.style === 'usb') {
+    const f = gridFit(n, 22, 14, aw, hh - 4);
+    const tw = f.cols * 22 * f.s, x0 = ax + (aw - tw) / 2, y0 = (hh - f.rows * 14 * f.s) / 2;
+    for (let i = 0; i < n; i++) {
+      const x = x0 + (i % f.cols) * 22 * f.s + 11 * f.s, y = y0 + Math.floor(i / f.cols) * 14 * f.s + 6 * f.s;
+      port(g, 'usbc', x, y, f.s * 1.2, ink, ''); text(g, 'PD', x, y + 5.4 * f.s, 2.4 * f.s, dim, 'center');
+    }
+    return;
+  }
+  const sz = Math.min(hh - 6, 34), f = gridFit(n, sz + 4, sz + 4, aw, hh - 2);
+  const step = (sz + 4) * f.s, tw = f.cols * step, x0 = ax + (aw - tw) / 2, y0 = (hh - f.rows * step) / 2;
+  for (let i = 0; i < n; i++) {
+    const s = sz * f.s, x = x0 + (i % f.cols) * step + 2 * f.s, y = y0 + Math.floor(i / f.cols) * step + 2 * f.s;
+    g.fillStyle = '#e6e5df'; rr(g, x, y, s, s, o.style === 'eu' ? s / 2 : s * 0.18); g.fill();
+    g.fillStyle = '#1b1c1e';
+    if (o.style === 'eu') { for (const dx of [-0.2, 0.2]) { g.beginPath(); g.arc(x + s * (0.5 + dx), y + s / 2, s * 0.06, 0, 7); g.fill(); } }
+    else if (o.style === 'uk') { g.fillRect(x + s * 0.45, y + s * 0.18, s * 0.1, s * 0.22); g.fillRect(x + s * 0.22, y + s * 0.6, s * 0.2, s * 0.1); g.fillRect(x + s * 0.58, y + s * 0.6, s * 0.2, s * 0.1); }
+    else { g.fillRect(x + s * 0.3, y + s * 0.25, s * 0.08, s * 0.28); g.fillRect(x + s * 0.62, y + s * 0.25, s * 0.08, s * 0.32); g.beginPath(); g.arc(x + s * 0.5, y + s * 0.74, s * 0.07, Math.PI, 0); g.lineTo(x + s * 0.57, y + s * 0.82); g.lineTo(x + s * 0.43, y + s * 0.82); g.fill(); }
+  }
+}
+
 // Front panel. Returns { canvas, cut, glow }.
 export function drawFace(it, photo) {
   const hh = it.h * U - GAP, base = panelColor(it.color), light = lum(base) > 0.5;
@@ -393,8 +401,14 @@ export function drawBack(it, w, h) {
   const base = shade(panelColor(it.color), lum(panelColor(it.color)) > 0.5 ? -0.12 : 0.06), light = lum(base) > 0.5;
   const [cv, g] = canvas(w, h);
   metal(g, 0, 0, w, h, base, it.id + 'b');
-  const list = parsePorts(it.io.back);
-  portRow(g, list, 4, 0, w - 8, h, light ? '#4a5057' : '#9aa1a9');
+  const list = parsePorts(it.io.back), ink = light ? '#4a5057' : '#9aa1a9';
+  if (it.type === 'power' && it.opts.face === 'rear') { // rear outlets, outlet 1 on the left seen from behind
+    const ow = list.length ? w * 0.68 : w;
+    outlets(g, it.opts, 6, ow - 12, h, light ? '#24272b' : '#e3e6ea', ink);
+    if (list.length) portRow(g, list, ow, 0, w - ow - 4, h, ink);
+    return cv;
+  }
+  portRow(g, list, 4, 0, w - 8, h, ink);
   return cv;
 }
 

@@ -6,7 +6,7 @@ import { createView } from './scene.js';
 import { VENT_STYLES } from './faces.js';
 import { parseModel, isModelFile, autoOrient, sizeOf, rotMatrix, toB64, fromB64, mkey } from './models.js';
 import { OFF, KINDS, ADAPTERS, WHERE, plugOf, newOff, newLink, normalizeWiring, pruneLinks, nodes, owner, portsOf, powerTree, netTree, supplyOf,
-  wiringWarnings, routes, buyLen, fmtM, cableLen, linkColor, sampleWiring } from './wiring.js';
+  wiringWarnings, extraPorts, routes, buyLen, fmtM, cableLen, linkColor, sampleWiring } from './wiring.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -175,7 +175,21 @@ $('#addOff').addEventListener('click', e => {
 function renderUsage() {
   const s = stats(build);
   $('#usage').textContent = `${s.used} of ${build.units}U used · ${s.free}U free · ${build.depth} mm deep`;
+  renderFlag();
 }
+// Bottom-right of the 3D view: anything over capacity (ports, outlets, watts, PoE). Loose ends and
+// unpowered devices are left out: that's just a rack still being wired.
+const flagged = () => wiringWarnings(build).filter(w => !/no power cable|loose end/.test(w.s));
+function renderFlag() {
+  const w = flagged(), el = $('#flag');
+  el.hidden = !w.length;
+  el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20zM12 10v5M12 18h.01"/></svg>${w.length} over capacity`;
+  el.title = w.map(x => x.s).join('\n');
+}
+$('#flag').addEventListener('click', e => {
+  const w = flagged(), N = nodes(build);
+  showPop(e.currentTarget, `<h4 class="ph4">Over capacity</h4>` + w.map(x => `<button data-id="${esc(N.get(x.id) ? owner(N.get(x.id)) : '')}"><svg class="warn" viewBox="0 0 24 24"><path d="M12 3 2 21h20zM12 10v5M12 18h.01"/></svg>${esc(x.s)}</button>`).join(''), d => { if (d.id) select(d.id); });
+});
 
 // drag units in the elevation: the others make room live, in the list and in 3D
 let drag = null;
@@ -236,7 +250,7 @@ function showPop(anchor, html, onClick) {
   pop.onclick = e => { const b = e.target.closest('button'); if (b) { closePop(); onClick(b.dataset); } };
   pop.querySelector('button')?.focus();
 }
-document.addEventListener('pointerdown', e => { if (!pop.hidden && !pop.contains(e.target) && !e.target.closest('#addBtn,#menuBtn,.free,#addOff,[data-act=addl]')) closePop(); });
+document.addEventListener('pointerdown', e => { if (!pop.hidden && !pop.contains(e.target) && !e.target.closest('#addBtn,#menuBtn,.free,#addOff,[data-act=addl],#flag')) closePop(); });
 function openAdd(anchor, u) {
   if (u == null) u = topFree(build);
   if (u == null) return toast('The rack is full: add units with + next to the height');
@@ -481,9 +495,10 @@ function portSelect(key, l, id, N) {
   const n = N.get(id); if (!n) return '';
   const cur = l[key], used = new Set();
   for (const x of build.links) if (x !== l) { if (x.from === id && x.fp) used.add(x.fp); if (x.to === id && x.tp) used.add(x.tp); }
-  const ps = portsOf(n);
-  if (!ps.length && !cur) return `<span class="note" style="margin:0">Add ports in I/O to pick one</span>`;
-  return `<select data-l="${key}" aria-label="Port"><option value="">Any port</option>${ps.map(p => `<option value="${esc(p.label)}"${p.label === cur ? ' selected' : ''}>${esc(p.label)}${used.has(p.label) ? ' (used)' : ''}</option>`).join('')}${cur && !ps.some(p => p.label === cur) ? `<option selected value="${esc(cur)}">${esc(cur)}</option>` : ''}</select>`;
+  const ps = portsOf(n), extra = extraPorts(n, l.kind, key === 'fp' ? 'from' : 'to').filter(x => !ps.some(p => p.label === x));
+  if (cur && !ps.some(p => p.label === cur) && !extra.includes(cur)) extra.unshift(cur);
+  const o = (v, label) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(label)}</option>`;
+  return `<select data-l="${key}" aria-label="Port"><option value="">Any port</option>${ps.map(p => o(p.label, p.label + (used.has(p.label) ? ' (used)' : ''))).join('')}${extra.length ? `<optgroup label="Not in its I/O (over capacity)">${extra.map(x => o(x, x + ' +')).join('')}</optgroup>` : ''}</select>`;
 }
 function cablesSection(ids, end) {
   const N = nodes(build), mine = build.links.filter(l => ids.has(l.from) || ids.has(l.to));

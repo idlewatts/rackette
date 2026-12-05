@@ -120,6 +120,21 @@ export function portsOf(n) {
   return out;
 }
 
+// "Rear USB-A 2" -> "USB-A", "Outlet 3" -> "Outlet": the kind of jack, for counting.
+export const portFamily = p => String(p || '').replace(/^(Front|Rear)\s+/, '').replace(/\s+\d+$/, '');
+// Jacks a cable of this kind could use at this end, beyond the ones listed in I/O. Picking one is allowed;
+// the warnings then say the device is over capacity.
+export function extraPorts(n, kind, end) {
+  const ps = portsOf(n), fams = { eth: ['RJ45'], usb: ['USB-A', 'USB-C'], video: ['HDMI'], other: [] }[kind];
+  let list = fams || [];
+  if (kind === 'eth' && n.kind === 'item' && (n.ref.type === 'network' || n.ref.type === 'patch')) list = ['Port'];
+  if (kind === 'power') list = end === 'from' ? ['Outlet'] : ['DC', 'AC in', 'USB-C'];
+  return list.map(f => {
+    const have = ps.filter(p => portFamily(p.label) === f).length;
+    return `${f} ${have + 1}`.replace(/ 1$/, have ? ' 1' : '');
+  });
+}
+
 // ---- power ----
 // feed: device id -> the link that powers it (mains first, then PoE, then USB bus power).
 export function feeds(b) {
@@ -183,6 +198,19 @@ export function wiringWarnings(b) {
     if (used.has(k)) add(id, `${T.N.get(id)?.name}: ${p} has two cables`); else used.set(k, 1);
   }
   for (const l of b.links || []) if (!l.from || !l.to) add(l.from || l.to, `A ${KINDS[l.kind].label} cable has a loose end`);
+  // Over capacity: more cables on a kind of jack than the device has.
+  const N = T.N;
+  for (const [id, n] of N) {
+    const cab = new Map(), ps = portsOf(n), listed = new Set(ps.map(p => p.label));
+    for (const l of b.links || []) for (const [d, p] of [[l.from, l.fp], [l.to, l.tp]]) if (d === id && p) { const f = portFamily(p); if (!cab.has(f)) cab.set(f, []); cab.get(f).push(p); }
+    if (!cab.size) continue;
+    const have = new Map(); for (const p of ps) { const f = portFamily(p.label); have.set(f, (have.get(f) || 0) + 1); }
+    for (const [f, used] of cab) {
+      const h = have.get(f) || 0, c = used.length, extra = used.filter(p => !listed.has(p));
+      if (c > h) add(id, h ? `${n.name}: ${c} cables on ${h} ${f} port${h > 1 ? 's' : ''}` : `${n.name}: uses ${c > 1 ? c + ' ' : 'a '}${f}${c > 1 ? ' ports' : ' port'} it doesn't list`);
+      else if (extra.length) add(id, `${n.name}: ${extra.join(', ')} ${extra.length > 1 ? "aren't ports it lists" : "isn't a port it lists"}`);
+    }
+  }
   return out;
 }
 

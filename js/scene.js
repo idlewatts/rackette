@@ -207,7 +207,7 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
         el.style.setProperty('--t', K.tint);
         el.textContent = (o.name || K.label) + (o.where === 'away' && num(o.dist) ? ` · ${fmtM(num(o.dist))} away` : '');
         el.onclick = () => onPick(o.id);
-        labelLayer.append(el); tags.push({ el, abs: true, dy: (p.nth % 2) * 24, p: new THREE.Vector3(p.x, p.y + p.h / 2 + 12, p.z) });
+        labelLayer.append(el); tags.push({ el, abs: true, off: true, p: new THREE.Vector3(p.x, p.y + p.h / 2 + 12, p.z) });
       }
     }
   }
@@ -255,7 +255,7 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
         const a = new THREE.Vector3(...r.pts[r.away[0]]), z = new THREE.Vector3(...r.pts[r.away[1]]);
         const el = document.createElement('span'); el.className = 'tag len';
         el.textContent = `${KINDS[l.kind].short} ≈ ${fmtM(cableLen(r))}${l.planned ? ' · planned' : ''}`;
-        labelLayer.append(el); tags.push({ el, abs: true, p: a.lerp(z, 0.5) });
+        labelLayer.append(el); tags.push({ el, abs: true, off: true, p: a.lerp(z, 0.5) });
       }
     }
   }
@@ -325,13 +325,54 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
   function placeTags() {
     const w = host.clientWidth, h = host.clientHeight;
     const behind = camera.position.z < controls.target.z; // looking at the rear: tags go on the other post
+    const boxes = [], movers = [];
+    const size = t => t.sz?.[0] ? t.sz : (t.sz = [t.el.offsetWidth, t.el.offsetHeight]);
     for (const t of tags) {
       if (t.abs) v.copy(t.p).project(camera);
       else v.set(behind ? -t.p.x : t.p.x, t.p.y, behind ? -D - 4 : t.p.z).project(camera);
       const hidden = v.z > 1 || v.x < -1.2 || v.x > 1.2;
       t.el.style.display = hidden ? 'none' : '';
-      t.el.style.transform = `translate(${Math.round((v.x * 0.5 + 0.5) * w)}px, ${Math.round((-v.y * 0.5 + 0.5) * h)}px) translate(${t.abs ? '-50%' : '0'}, calc(-50% - ${t.dy || 0}px))`;
+      t.x = Math.round((v.x * 0.5 + 0.5) * w); t.y = Math.round((-v.y * 0.5 + 0.5) * h);
+      if (hidden) continue;
+      const [tw, th] = size(t), x0 = t.abs ? t.x - tw / 2 : t.x;
+      if (t.off) movers.push(t); else boxes.push([x0, t.y - th / 2, x0 + tw, t.y + th / 2]);
     }
+    // Off-rack labels: nearest the bottom of the screen first; each takes the closest free spot around
+    // its device, and a thin leader line links it back when it had to move.
+    movers.sort((a, b) => b.y - a.y);
+    const hits = (x0, y0, x1, y1) => boxes.some(r => x0 < r[2] + 3 && x1 > r[0] - 3 && y0 < r[3] + 3 && y1 > r[1] - 3);
+    for (const t of movers) {
+      const [tw, th] = size(t);
+      if (!t.cand || t.cand.tw !== tw) {
+        const c = [];
+        for (let i = 0; i <= 10; i++) for (const sy of i ? [-1, 1] : [0]) for (const dx of [0, -0.55, 0.55, -1.1, 1.1]) {
+          const ddx = dx * tw, ddy = sy * i * (th + 4);
+          c.push([ddx, ddy, Math.abs(ddx) * 0.8 + Math.abs(ddy) * (sy > 0 ? 1.3 : 1)]);
+        }
+        t.cand = c.sort((a, b) => a[2] - b[2]); t.cand.tw = tw;
+      }
+      let dx = 0, dy = 0;
+      for (const [cx, cy] of t.cand) {
+        const x = t.x + cx, y = t.y + cy;
+        if (!hits(x - tw / 2, y - th / 2, x + tw / 2, y + th / 2)) { dx = cx; dy = cy; break; }
+      }
+      const ax = t.x, ay = t.y; t.x += dx; t.y += dy;
+      boxes.push([t.x - tw / 2, t.y - th / 2, t.x + tw / 2, t.y + th / 2]);
+      const far = Math.hypot(dx, dy) > th;
+      if (far && !t.ln) { t.ln = document.createElement('i'); t.ln.className = 'tagline'; labelLayer.prepend(t.ln); }
+      if (t.ln) {
+        t.ln.style.display = far ? '' : 'none';
+        if (far) {
+          const len = Math.hypot(dx, dy), ang = Math.atan2(dy, dx);
+          t.ln.style.width = `${len}px`;
+          t.ln.style.transform = `translate(${ax}px, ${ay}px) rotate(${ang}rad)`;
+          t.ln.style.setProperty('--t', t.el.style.getPropertyValue('--t'));
+        }
+      }
+    }
+    for (const t of tags) if (t.ln && t.el.style.display === 'none') t.ln.style.display = 'none';
+    for (const t of tags) if (t.el.style.display !== 'none')
+      t.el.style.transform = `translate(${t.x}px, ${Math.round(t.y)}px) translate(${t.abs ? '-50%' : '0'}, -50%)`;
   }
 
   // ---- loop / size ----

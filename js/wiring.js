@@ -181,29 +181,60 @@ export function wiringWarnings(b) {
 // ---- geometry: where each device is and how a cable runs ----
 // Off-rack layout: left/right stand beside the rack from the front back, top sits on the rack,
 // behind and away line up behind it (away ones further back, with their real distance in the label).
+// Where each off-rack device sits, as rows that never overlap: left and right rows run outward from the
+// rack with their fronts flush to the rack front, "on top" packs shelf rows on the lid, and "behind" and
+// "away" are centred rows behind the rack (away further back). Rows are ordered by distance, then as added.
+// The map also carries sideBack: { left, right }, the z just behind each side row, for routing.
 export function offLayout(b) {
   const H = b.units * U, D = clamp(num(b.depth, 250), 80, 1200), out = new Map();
-  const cur = { left: 0, right: 0, top: -OUTER, topRow: 0, topZ: 0, behind: -OUTER, away: -OUTER - 200 };
+  const zone = { left: [], right: [], top: [], behind: [], away: [] };
   for (const o of b.off || []) {
     const w = clamp(num(o.w, 80), 5, 1500), h = clamp(num(o.h, 40), 2, 1500), d = clamp(num(o.d, 80), 2, 1500);
-    const gap = clamp(num(o.dist, 0.3) * 1000 * 0.35, 30, 320);
-    let x, y = FLOOR + h / 2, z, a, n;
-    if (o.where === 'right' || o.where === 'left') {
-      const s = o.where === 'right' ? 1 : -1;
-      x = s * (OUTER + gap + w / 2); z = -(cur[o.where] + d / 2); cur[o.where] += d + 24;
-      a = [x - s * w / 2, y, z]; n = [-s, 0, 0];
-    } else if (o.where === 'top') {
-      if (cur.top + w > OUTER + 40 && cur.top > -OUTER) { cur.top = -OUTER; cur.topZ += cur.topRow + 16; cur.topRow = 0; }
-      x = cur.top + w / 2; cur.top += w + 12; cur.topRow = Math.max(cur.topRow, d);
-      y = H + 6 + h / 2; z = -(cur.topZ + d / 2) - 10; a = [x, y, z - d / 2]; n = [0, 0, -1];
-    } else {
-      const away = o.where === 'away', key = away ? 'away' : 'behind';
-      x = cur[key] + w / 2; cur[key] += w + (away ? 90 : 30);
-      z = -D - (away ? 520 : 70 + gap) - d / 2; a = [x, y, z + d / 2]; n = [0, 0, 1];
-    }
-    const grp = o.where === 'top' ? 'top' : o.where; cur['n' + grp] = (cur['n' + grp] || 0) + 1;
-    out.set(o.id, { x, y, z, w, h, d, a, n, where: o.where, nth: cur['n' + grp] - 1 });
+    (zone[o.where] || zone.right).push({ o, w, h, d, dist: num(o.dist, 0.3) });
   }
+  const put = (e, x, y, z, a, n, nth) => out.set(e.o.id, { x, y, z, w: e.w, h: e.h, d: e.d, a, n, where: e.o.where in zone ? e.o.where : 'right', nth });
+  const byDist = list => list.map((e, i) => [e, i]).sort((p, q) => p[0].dist - q[0].dist || p[1] - q[1]).map(p => p[0]);
+  // Side rows: outward along x, fronts at z = 0, cables leave from the back.
+  const sideBack = { left: -D - 16, right: -D - 16 };
+  for (const side of ['left', 'right']) {
+    const s = side === 'right' ? 1 : -1; let cur = OUTER + 40, back = 0;
+    byDist(zone[side]).forEach((e, i) => {
+      const x = s * (cur + e.w / 2), y = FLOOR + e.h / 2, z = -e.d / 2;
+      put(e, x, y, z, [x, y, z - e.d / 2], [0, 0, -1], i);
+      cur += e.w + 30; back = Math.max(back, e.d);
+    });
+    sideBack[side] = Math.min(-D - 16, -back - 24);
+  }
+  // On top: shelf rows inside the rack width, front to back, each row centred.
+  const W = OUTER * 2, rows = [];
+  for (const e of zone.top) {
+    const r = rows.at(-1);
+    if (r && r.w + 12 + e.w <= W) { r.items.push(e); r.w += 12 + e.w; r.d = Math.max(r.d, e.d); }
+    else rows.push({ items: [e], w: e.w, d: e.d });
+  }
+  let zt = -6, nt = 0;
+  for (const r of rows) {
+    let x = -r.w / 2;
+    for (const e of r.items) {
+      const cx = x + e.w / 2, y = H + 6 + e.h / 2, z = zt - e.d / 2;
+      put(e, cx, y, z, [cx, y, z - e.d / 2], [0, 0, -1], nt++); x += e.w + 12;
+    }
+    zt -= r.d + 16;
+  }
+  // Behind, then away: centred rows, fronts facing the rack.
+  let zf = Math.min(-D, sideBack.left + 16, sideBack.right + 16) - 90;
+  for (const key of ['behind', 'away']) {
+    const list = byDist(zone[key]), gap = key === 'away' ? 80 : 40;
+    if (key === 'away') zf -= 200;
+    const total = list.reduce((t, e) => t + e.w, 0) + gap * Math.max(0, list.length - 1);
+    let x = -total / 2, deep = 0;
+    list.forEach((e, i) => {
+      const cx = x + e.w / 2, y = FLOOR + e.h / 2, z = zf - e.d / 2;
+      put(e, cx, y, z, [cx, y, zf], [0, 0, 1], i); x += e.w + gap; deep = Math.max(deep, e.d);
+    });
+    if (list.length) zf -= deep + 60;
+  }
+  out.sideBack = sideBack;
   return out;
 }
 
@@ -267,9 +298,9 @@ export function routes(b, frontPort = () => null) {
         const p = E.p, n = E.nrm, p1 = add3(p, n, 12);
         if (E.off) {
           const L = E.off;
-          if (L.where === 'left' || L.where === 'right') {
-            const ex = (L.where === 'right' ? 1 : -1) * (OUTER + 14), ey = Math.max(p[1], 12);
-            return [p, p1, [ex, ey, Math.min(p1[2], zL)], [ex, ey, zL], [lx, ey, zL]];
+          if (L.where === 'left' || L.where === 'right') { // back behind the side row, then along it to the lane
+            const zs = Math.min(OL.sideBack[L.where], p1[2]), ey = Math.max(p[1], 12);
+            return [p, p1, [p[0], ey, zs], [lx, ey, zs], [lx, ey, zL]];
           }
           if (L.where === 'top') return [p, p1, [p[0], p[1], zL], [lx, p[1], zL]];
           return [p, p1, [p[0], p[1] + 10, zL - 40], [lx, p[1] + 10, zL]];

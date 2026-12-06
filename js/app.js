@@ -385,7 +385,7 @@ const holeSize = o => field('Holes', seg('opts.holes', o.holes || 'm', [['s', 'S
 function typeSection(it) {
   const o = it.opts;
   const body = {
-    screen: () => field('Diagonal″', `<input type="number" data-k="opts.size" value="${o.size}" min="2" max="20" step="0.1">`) + field('Aspect', seg('opts.aspect', o.aspect, [['16:9', '16:9'], ['16:10', '16:10'], ['5:3', '5:3'], ['4:3', '4:3'], ['32:9', 'Bar']])),
+    screen: () => field('Diagonal″', `<input type="number" data-k="opts.size" value="${o.size}" min="2" max="20" step="0.1">`) + field('Aspect', seg('opts.aspect', o.aspect, [['16:9', '16:9'], ['16:10', '16:10'], ['16:5', '16:5'], ['5:3', '5:3'], ['4:3', '4:3'], ['32:9', 'Bar']])),
     network: () => field('Kind', seg('opts.kind', o.kind, [['Switch', 'Switch'], ['Router', 'Router'], ['Firewall', 'Firewall'], ['Access point', 'AP']])) +
       `<div class="f2">${field('RJ45', stepper('opts.ports', o.ports, 'RJ45 ports'))}${field('SFP', stepper('opts.sfp', o.sfp, 'SFP cages'))}</div>` +
       field('', `<label class="chk"><input type="checkbox" data-k="opts.poe"${o.poe ? ' checked' : ''}> PoE</label>`) +

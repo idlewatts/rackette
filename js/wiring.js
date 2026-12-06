@@ -1,6 +1,6 @@
 // Cables between devices (power, network, USB, video) and the devices that sit off the rack.
 // A link runs from its source to the device it feeds: wall → UPS → device, router → switch → device, host → USB device.
-import { U, GAP, PANEL_W, INNER_W, TYPES, parsePorts, contentsLayout, canHold, num, clamp, uid } from './model.js';
+import { U, GAP, PANEL_W, INNER_W, TYPES, parsePorts, contentsLayout, canHold, holdFrom, num, clamp, uid } from './model.js';
 
 export const POST = 20, OUTER = INNER_W / 2 + POST, FLOOR = -12;
 
@@ -277,6 +277,9 @@ export function offLayout(b) {
 // Bricks and chargers on PDU outlets sit in a tray in the PDU's unit, behind its body: columns across,
 // rows going back, then stacked. Returns linkId -> { x, y, z, w, h, d, psu, zIn } (zIn: where the AC lead enters).
 export const BRICK = { brick: [34, 24, 62], charger: [30, 28, 30] };
+// The unit a PDU's bricks sit in, when it isn't the PDU itself.
+export const trayHost = (b, pdu) => { const t = pdu.opts?.tray; const h = t && b.items.find(i => i.id === t && i !== pdu && canHold(i.type)); return h || null; };
+
 export function trayLayout(b) {
   const N = nodes(b), D = clamp(num(b.depth, 250), 80, 1200), out = new Map(), per = new Map();
   for (const l of b.links || []) {
@@ -286,12 +289,14 @@ export function trayLayout(b) {
     per.get(src.id).push([l, psu]);
   }
   for (const [id, list] of per) {
-    const it = N.get(id).ref, y0 = (it.u - 1) * U + GAP / 2;
-    const zIn = -(Math.min(clamp(num(it.depth, 70), 2, 1200), D - 90) + 8);
+    const pdu = N.get(id).ref, host = trayHost(b, pdu), it = host || pdu, y0 = (it.u - 1) * U + GAP / 2;
+    // In the PDU's own unit the bricks sit behind its body; in another unit (a fan panel, a shelf) behind what it holds.
+    const zIn = host ? -(Math.min(Math.max(holdFrom(host), ...contentsLayout(host).boxes.map(x => x.z + x.d / 2 + 4)), D - 90) + 2)
+      : -(Math.min(clamp(num(it.depth, 70), 2, 1200), D - 90) + 8);
     const cols = Math.max(1, Math.floor((INNER_W - 24) / 40)), rows = Math.max(1, Math.floor((D + zIn - 8) / 70));
     list.forEach(([l, psu], i) => {
       const [w, h, d] = BRICK[psu] || BRICK.brick, c = i % cols, r = Math.floor(i / cols) % rows, lay = Math.floor(i / (cols * rows));
-      out.set(l.id, { x: -INNER_W / 2 + 12 + 20 + c * 40, y: y0 + 1 + h / 2 + lay * (h + 2), z: zIn - 6 - r * 70 - d / 2, w, h, d, psu, zIn });
+      out.set(l.id, { x: -INNER_W / 2 + 12 + 20 + c * 40, y: y0 + 1 + h / 2 + lay * (h + 2), z: zIn - 6 - r * 70 - d / 2, w, h, d, psu, zIn, host: host ? host.id : null, py: (pdu.u - 1) * U + GAP / 2 + U / 2 });
     });
   }
   return out;
@@ -367,9 +372,13 @@ export function routes(b, frontPort = () => null) {
       return [p, p1, [p[0], p[1], zL], [lx, p[1], zL]];
     };
     const tray = TR.get(l.id);
-    if (tray) { // PDU outlet -> brick in the tray behind the PDU -> DC lead to the device
+    if (tray) { // PDU outlet -> brick in the tray (behind the PDU, or in the unit it names) -> DC lead to the device
       const p = A.p, ty = tray.y, front = tray.z + tray.d / 2, back = tray.z - tray.d / 2;
-      const ac = A.nrm[2] > 0
+      const sx = -(OUTER + 10), ac = tray.host // brick tray in another unit: down the side of the rack to its U
+        ? A.nrm[2] > 0
+          ? [p, [p[0], p[1], p[2] + 14], [sx, p[1], p[2] + 14], [sx, p[1], tray.zIn], [sx, ty, tray.zIn], [tray.x, ty, tray.zIn], [tray.x, ty, front]]
+          : [p, [p[0], p[1], p[2] - 14], [sx, p[1], p[2] - 14], [sx, ty, p[2] - 14], [sx, ty, tray.zIn], [tray.x, ty, tray.zIn], [tray.x, ty, front]]
+        : A.nrm[2] > 0
         ? [p, [p[0], p[1], p[2] + 14], [-(OUTER + 10), p[1], p[2] + 14], [-(OUTER + 10), p[1], tray.zIn], [tray.x, ty, tray.zIn], [tray.x, ty, front]]
         : [p, [p[0], p[1], tray.zIn], [tray.x, ty, tray.zIn], [tray.x, ty, front]];
       pts = [...ac, [tray.x, ty, back], [tray.x, ty, zL], [lx, ty, zL], ...chain(B, -1).reverse()];

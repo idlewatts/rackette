@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { U, GAP, PANEL_W, INNER_W, HOLE_X, FRAMES, DRIVES, TYPES, CABLE_COLORS, cablePlan, driveLayout, contentsLayout, canHold, parsePorts, rangeLabel, uLabel, num, clamp } from './model.js';
+import { U, GAP, PANEL_W, INNER_W, HOLE_X, FRAMES, DRIVES, TYPES, CABLE_COLORS, cablePlan, driveLayout, contentsLayout, canHold, frontModule, parsePorts, rangeLabel, uLabel, num, clamp } from './model.js';
 import { rotMatrix, mkey } from './models.js';
 import { OFF, KINDS, routes, offLayout, trayLayout, plugOf, nodes, linkColor, tracePath, isPower, fmtM, cableLen } from './wiring.js';
 import { drawFace, drawBack, drawBoxFace, driveLabel, driveEnd, railTex, textSprite, shadowTex, panelColor, shade, lum } from './faces.js';
@@ -86,12 +86,13 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
 
   function buildItems() {
     clear(items); clear(overlay); clear(cables); portMap.clear(); labelLayer.textContent = ''; tags = [];
-    const b = state.build;
+    const b = state.build, trayBack = new Map();
+    for (const t of trayLayout(b).values()) if (t.host) trayBack.set(t.host, Math.max(trayBack.get(t.host) || 0, -(t.z - t.d / 2) + 4));
     for (const it of b.items) {
       if (it.u + it.h - 1 > b.units) continue;
       const g = new THREE.Group(); g.userData.id = it.id; items.add(g);
       const hh = it.h * U - GAP, y0 = (it.u - 1) * U + GAP / 2, cy = y0 + hh / 2;
-      const depth = clamp(num(it.depth, 100), 2, 1200), base = panelColor(it.color), photo = it.img ? state.photos.get(it.img) : null;
+      const depth = clamp(Math.max(num(it.depth, 100), trayBack.get(it.id) || 0), 2, 1200), base = panelColor(it.color), photo = it.img ? state.photos.get(it.img) : null;
       const key = JSON.stringify([it.type, it.h, it.color, it.opts, it.name, it.io.front, it.face && it.img, !!photo, it.id]);
       let info; const faceTex = canvasTex('f' + key, () => { info = drawFace(it, photo); return info.canvas; });
       const cutFace = faceTex.userData.cut ??= (info ? info.cut : false);
@@ -115,7 +116,7 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
       } else {
         const p = new THREE.Mesh(new THREE.BoxGeometry(PANEL_W, hh, 2.5), [edge, edge, edge, edge, faceMat, edge]); p.position.set(0, cy, 1.25); g.add(p);
       }
-      const holds = canHold(it.type) && it.contents.length;
+      const holds = canHold(it.type) && (it.contents.length || trayBack.has(it.id));
       const body = shade(base, lum(base) > 0.5 ? -0.12 : 0.06);
       const bw = INNER_W - 2;
       if (replace) { /* nothing */ }
@@ -123,7 +124,8 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
         // open tray: floor, sides, back (+ lid for covered storage)
         const tm = std(body, { xo: 0.2 }), add = (w, h, d, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), tm); m.position.set(x, y, z); g.add(m); };
         add(bw, 1.5, depth, 0, y0 + 0.75, -depth / 2);
-        if (it.type === 'screen') { const sd = TYPES.screen.depth; add(bw, hh - 1.5, sd - 2.5, 0, cy + 0.75, -(sd - 2.5) / 2 - 2.5); } // display module
+        const fm = frontModule(it); // a screen's display module, a fan panel's fan frames
+        if (fm) add(bw, hh - 1.5, fm - 2.5, 0, cy + 0.75, -(fm - 2.5) / 2 - 2.5);
         if (it.type === 'storage') { add(1.5, hh - 1, depth, -bw / 2 + 0.75, cy, -depth / 2); add(1.5, hh - 1, depth, bw / 2 - 0.75, cy, -depth / 2); if (it.opts.cover !== 'open') add(bw, 1.2, depth, 0, y0 + hh - 0.6, -depth / 2); }
         if (it.type === 'storage' || it.io.back) {
           const bt = canvasTex('b' + it.id + it.io.back + it.color + it.h + (it.type === 'power' ? JSON.stringify(it.opts) : ''), () => drawBack(it, bw, hh - 1));

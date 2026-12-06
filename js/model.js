@@ -49,9 +49,11 @@ export const TYPES = {
 for (const k in TYPES) TYPES[k].icon = I[k];
 
 // Types whose unit can carry items sitting behind the panel.
-export const canHold = t => t !== 'storage' && t !== 'fan';
-// Where items behind the panel start (mm from the front): behind a screen's display module, else just behind the panel.
-export const holdFrom = it => (it.type === 'screen' ? TYPES.screen.depth + 4 : 6);
+export const canHold = t => t !== 'storage';
+// What sits right behind the panel of a unit that holds items: a screen's display module, a fan panel's fans.
+export const frontModule = it => (it.type === 'screen' ? TYPES.screen.depth : it.type === 'fan' ? clamp(num(it.opts.thick, 25), 5, 60) + 2 : 0);
+// Where items behind the panel start (mm from the front).
+export const holdFrom = it => (frontModule(it) ? frontModule(it) + 4 : 6);
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));

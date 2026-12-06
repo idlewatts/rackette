@@ -6,7 +6,7 @@ import { createView } from './scene.js';
 import { VENT_STYLES } from './faces.js';
 import { parseModel, isModelFile, autoOrient, sizeOf, rotMatrix, toB64, fromB64, mkey } from './models.js';
 import { OFF, KINDS, ADAPTERS, WHERE, plugOf, newOff, newLink, normalizeWiring, pruneLinks, nodes, owner, portsOf, powerTree, netTree, supplyOf,
-  wiringWarnings, extraPorts, routes, buyLen, fmtM, cableLen, linkColor, sampleWiring } from './wiring.js';
+  wiringWarnings, extraPorts, routes, buyLen, fmtM, cableLen, linkColor, sampleWiring, trayHost } from './wiring.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -402,7 +402,7 @@ function typeSection(it) {
     storage: () => storageSection(it),
     fan: () => fanSection(it),
     compute: () => field('Kind', seg('opts.kind', o.kind, [['Mini PC', 'Mini PC'], ['SBC', 'SBC'], ['Server', 'Server'], ['Blades', 'Blades']])) + field('Nodes', stepper('opts.nodes', o.nodes, 'Nodes side by side')),
-    power: () => field('Outlets', stepper('opts.outlets', o.outlets, 'Outlets')) + field('Outlets on', seg('opts.face', o.face === 'rear' ? 'rear' : 'front', [['front', 'Front'], ['rear', 'Rear']])) + field('Type', seg('opts.style', o.style, [['us', 'US'], ['eu', 'EU'], ['uk', 'UK'], ['usb', 'USB-C PD']])) + field('Max W', `<input type="number" data-k="opts.maxW" value="${esc(o.maxW)}" min="0" step="10" placeholder="Rated load">`),
+    power: () => field('Outlets', stepper('opts.outlets', o.outlets, 'Outlets')) + field('Outlets on', seg('opts.face', o.face === 'rear' ? 'rear' : 'front', [['front', 'Front'], ['rear', 'Rear']])) + trayField(it) + field('Type', seg('opts.style', o.style, [['us', 'US'], ['eu', 'EU'], ['uk', 'UK'], ['usb', 'USB-C PD']])) + field('Max W', `<input type="number" data-k="opts.maxW" value="${esc(o.maxW)}" min="0" step="10" placeholder="Rated load">`),
     ups: () => field('Outlets', stepper('opts.outlets', o.outlets, 'Outlets')) + field('Max W', `<input type="number" data-k="opts.maxW" value="${esc(o.maxW)}" min="0" step="10" placeholder="Rated watts">`),
     shelf: () => field('Front', seg('opts.lip', o.lip === 'vent' ? 'vslot' : o.lip, [['open', 'Open'], ...VENT_STYLES])) + (o.lip !== 'open' ? holeSize(o) : ''),
     blank: () => field('Style', seg('opts.style', o.style, [['solid', 'Solid'], ...VENT_STYLES, ['brush', 'Brush strip']])) + (VENT_STYLES.some(v => v[0] === o.style) ? holeSize(o) : '') + `<p class="note">For an exact printed design, drop its STL or 3MF above. With a multi-plate 3MF you pick the plate.</p>`,
@@ -455,6 +455,13 @@ function storageSection(it) {
     + field('TB each', `<input type="number" data-k="opts.tb" value="${esc(o.tb)}" min="0" step="1">`);
 }
 
+// Where the bricks on this PDU's outlets sit: behind the PDU, or in another unit (a fan panel, a shelf).
+function trayField(it) {
+  const hosts = build.items.filter(x => x !== it && canHold(x.type) && x.type !== 'power').sort((a, b) => b.u - a.u), cur = trayHost(build, it)?.id || '';
+  if (!hosts.length) return '';
+  return field('Bricks in', `<select data-k="opts.tray" aria-label="Where this PDU's power bricks sit"><option value="">Behind the PDU</option>${hosts.map(x => `<option value="${x.id}"${cur === x.id ? ' selected' : ''}>${esc(rangeLabel(build, x))} · ${esc(x.name || TYPES[x.type].label)}</option>`).join('')}</select>`);
+}
+
 function contentsSection(it) {
   const holders = [...build.items].filter(x => x !== it && canHold(x.type)).sort((a, b) => b.u - a.u);
   const moveSel = holders.length ? `<select data-c="move" aria-label="Move to another unit" title="Move to another unit" class="mv"><option value="">Move…</option>${holders.map(x => `<option value="${x.id}">${esc(rangeLabel(build, x))} · ${esc(x.name || TYPES[x.type].label)}</option>`).join('')}</select>` : '';
@@ -473,7 +480,7 @@ function contentsSection(it) {
       <div class="segi" role="group" aria-label="Power in" style="margin-top:6px">${ADAPTERS.map(([v, l]) => `<button type="button" data-seg="c.psu" data-v="${v}" class="${(c.psu || '') === v ? 'on' : ''}" aria-pressed="${(c.psu || '') === v}">${l}</button>`).join('')}</div>
     </div>`).join('');
   return `<div class="sec"><h3>Behind the panel <span class="sp"></span><button class="btn sm" data-act="addc">+ Item</button></h3>
-    ${boxes || `<p class="note">Nothing on this ${it.type === 'shelf' ? 'shelf' : 'unit'} yet. Add mini PCs, a router or a hub that sits behind the panel.</p>`}
+    ${boxes || `<p class="note">Nothing on this ${it.type === 'shelf' ? 'shelf' : 'unit'} yet. Add mini PCs, a router or a hub that sits behind the panel.${it.type === 'fan' ? ' To put power bricks here, pick this unit under Bricks in on the PDU.' : ''}</p>`}
     ${it.contents.length ? `<p class="note">Items line up left to right; one that doesn't fit the width starts a row further back.</p>` : ''}</div>`;
 }
 
@@ -648,6 +655,8 @@ function renderSummary() {
 }
 
 // inspector events
+// Depth a unit needs for what it holds behind the panel (capped at the rack's depth).
+const fitDepth = it => (it.contents.length ? Math.min(Math.round(Math.max(...contentsLayout(it).boxes.map(b => b.z + b.d / 2)) + 6), num(build.depth, 250)) : 0);
 function setPath(obj, path, v) { const k = path.split('.'); const last = k.pop(); let o = obj; for (const p of k) o = o[p]; o[last] = v; }
 function getPath(obj, path) { return path.split('.').reduce((o, p) => o?.[p], obj); }
 const NUMERIC = new Set(['opts.cabled', 'opts.thick', 'depth', 'opts.size', 'opts.ports', 'opts.sfp', 'opts.nodes', 'opts.outlets', 'opts.tb']);
@@ -698,8 +707,7 @@ $('#insp').addEventListener('change', e => {
     const i = +t.closest('[data-ci]').dataset.ci, to = find(t.value), c = it.contents[i];
     return change(() => {
       it.contents.splice(i, 1); to.contents.push(c);
-      const need = Math.max(...contentsLayout(to).boxes.map(b => b.z + b.d / 2)) + 6;
-      if (num(to.depth) < need) to.depth = Math.min(Math.round(need), num(build.depth, 250));
+      to.depth = Math.max(num(to.depth), fitDepth(to));
       toast(`Moved ${c.name || 'the item'} to ${to.name || TYPES[to.type].label}`);
     });
   }
@@ -787,7 +795,7 @@ $('#insp').addEventListener('click', async e => {
       if (v === 'auto') it.opts.grid = 'auto';
       else { const L = gridLayout(it); it.opts.grid = 'grid'; it.opts.cols = Math.max(1, L.cols); it.opts.rows = Math.max(1, L.rows); }
     });
-    return change(() => { setPath(it, k, v); if (k === 'opts.thick') it.depth = num(v) + 2; });
+    return change(() => { setPath(it, k, v); if (k === 'opts.thick') it.depth = Math.max(num(v) + 2, fitDepth(it)); });
   }
   if (b.dataset.grid) { const [c, r] = b.dataset.grid.split('x').map(Number); return change(() => Object.assign(it.opts, { grid: 'grid', cols: c, rows: r })); }
   if (b.dataset.cact) {
@@ -815,8 +823,7 @@ $('#insp').addEventListener('click', async e => {
     case 'addc': return change(() => {
       const c = newContent(); it.contents.push(c);
       // Make room behind the panel (a screen is only its display module deep) so the item fits in the same U.
-      const need = Math.max(...contentsLayout(it).boxes.map(b => b.z + b.d / 2)) + 6;
-      if (num(it.depth) < need) it.depth = Math.min(Math.round(need), num(build.depth, 250));
+      it.depth = Math.max(num(it.depth), fitDepth(it));
       if (!xray && it.type !== 'shelf') toast('Turn on X-ray to see items behind the panel');
     });
     case 'fitU': return moveTo(it, it.u, gridLayout(it).need);

@@ -1,6 +1,6 @@
 // 2D wiring diagram: every wired device as a box, columns by depth along the cables (wall and modem on the
 // left), each column ordered by barycenter, cables drawn as bezier curves styled by kind.
-import { nodes, feeds, supplyOf, powerTree, wiringWarnings, owner, carries, isPower, plugOf, linkColor, KINDS, OFF, batteryOf, outletBackup, backupMap, portsOf } from './wiring.js';
+import { nodes, feeds, supplyOf, powerTree, wiringWarnings, owner, carries, isPower, plugOf, linkColor, KINDS, OFF, batteryOf, outletBackup, backupMap, portsOf, portFamily } from './wiring.js';
 import { num, TYPES } from './model.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -118,14 +118,18 @@ export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr'
   const short = lab => { const m = /^(?:Port|Outlet|USB-[AC]) (\d+)$/.exec(lab) || /^(SFP) (\d+)$/.exec(lab); return m ? (m[2] ? 'S' + m[2] : m[1]) : ''; };
   const strips = new Map();
   for (const id of ids) {
-    const n = N.get(id), ps = STRIP[n.kind]?.has(n.kind === 'item' ? n.ref.type : n.ref.kind) ? portsOf(n) : [];
-    if (!ps.length) continue;
+    const n = N.get(id), all0 = STRIP[n.kind]?.has(n.kind === 'item' ? n.ref.type : n.ref.kind) ? portsOf(n) : [];
+    // Only the device's own kind of port: network ports on switches and routers, outlets on power gear. Its power
+    // input and other jacks aren't pills (their cables attach to the box as usual).
+    const supply = n.kind === 'item' ? ['power', 'ups'].includes(n.ref.type) : ['ups', 'outlet', 'hub'].includes(n.ref.kind);
+    const fam = p => portFamily(p.label), ps = all0.filter(p => supply ? /^(Outlet|USB-[AC])$/.test(fam(p)) && !/^Rear |^Front /.test(p.label) || (n.ref.kind === 'hub' && /^usb/i.test(fam(p))) : /^(Port|SFP|RJ45|wan|lan|sfp\+?)$/i.test(fam(p)));
+    if (ps.length < 2) continue; // one port (an access point's uplink) needs no strip
     const used = new Map(), loose = [];
     for (const l of all) for (const end of ['from', 'to']) {
       if (l[end] !== id) continue;
       const lab = end === 'from' ? l.fp : l.tp, r = { l, side: sideOf(l, id), shown: links.includes(l) };
       if (lab && ps.some(p => p.label === lab)) { if (!used.has(lab)) used.set(lab, []); used.get(lab).push(r); }
-      else if (r.shown) loose.push({ ...r, lab: lab || '' });
+      else if (r.shown && !(lab && all0.some(p => p.label === lab)) && (r.l.kind === 'eth') === !supply) loose.push({ ...r, lab: lab || '' });
     }
     const faceSide = new Map();
     for (const f of new Set(ps.map(p => p.face))) {

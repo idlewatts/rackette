@@ -216,3 +216,31 @@ dialog .row{justify-content:flex-end}
 #pop .warn{width:15px;height:15px;flex:none;fill:none;stroke:#d9473f;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 @media (max-width:760px){.flag{bottom:62px}}
 .box .bh select.mv{flex:none;width:74px;height:30px;padding:0 4px;font-size:12px}
+
+/* wiring diagram */
+.vtop{position:absolute;top:8px;right:10px;display:flex;gap:6px;z-index:3;padding:3px;border-radius:9px;background:color-mix(in srgb,var(--pane) 90%,transparent);border:1px solid var(--line)}
+.vtop .seg[hidden]{display:none}
+.view.wmode canvas,.view.wmode .tags,.view.wmode .vbar,.view.wmode .hint,.view.wmode .flag{display:none!important}
+.wiring{position:absolute;inset:0;overflow:auto;background:var(--bg)}
+.wiring[hidden]{display:none}
+.wempty{margin:0;padding:70px 20px;text-align:center;color:var(--mut)}
+.wsvg{stroke:none;width:auto;height:auto;display:block;margin:0 auto;font-family:inherit}
+.wsvg .we{fill:none;stroke-linecap:round;transition:opacity .15s}
+.wsvg .dim{opacity:.16}
+.wsvg .wpill text{fill:#fff;font:600 10px system-ui,sans-serif;text-anchor:middle}
+.wsvg .wn{cursor:pointer;transition:opacity .15s}
+.wsvg .wn:focus{outline:none}.wsvg .wn:focus-visible .wbox{stroke:var(--acc)}
+.wsvg .wbox{fill:var(--pane);stroke:var(--line);stroke-width:1}
+.wsvg .wn:hover .wbox{stroke:var(--mut)}
+.wsvg .wn.sel .wbox{stroke:var(--acc);stroke-width:2}
+.wsvg .wn.bad .wbox{stroke:color-mix(in srgb,var(--bad) 60%,var(--line))}
+.wsvg .wic,.wsvg .wwarn{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.wsvg .wwarn{color:var(--bad)}
+.wsvg .wname{fill:var(--ink);font-size:12.5px;font-weight:650}
+.wsvg .wsub{fill:var(--mut);font-size:11px}
+.wsvg .wb text{font-size:10.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.wsvg .wb rect{fill:var(--c);fill-opacity:.16}.wsvg .wb text{fill:var(--c)}
+.wsvg .wb.pw{--c:#e8833a}.wsvg .wb.poe{--c:#1fc8b0}.wsvg .wb.usb{--c:#9b6bd6}.wsvg .wb.src{--c:var(--ink)}
+.wsvg .wb.none{--c:light-dark(#b07800,#f0b429)}.wsvg .wb.unk{--c:var(--mut)}.wsvg .wb.sup{--c:var(--mut)}.wsvg .wb.over{--c:var(--bad)}
+@media (prefers-reduced-motion:reduce){.wsvg .we,.wsvg .wn{transition:none}}
+@media (max-width:760px){.vtop{top:6px;right:6px}}

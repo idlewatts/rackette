@@ -37,6 +37,11 @@
 
   <section class="view" id="view" aria-label="3D rack view">
     <div class="tags" id="tags"></div>
+    <div class="wiring" id="wiring" hidden></div>
+    <div class="vtop" role="toolbar" aria-label="Mode">
+      <div class="seg" id="wfilter" hidden title="Which cables to show"><button data-f="all" class="on">All</button><button data-f="power">Power</button><button data-f="data">Data</button></div>
+      <div class="seg" id="mode"><button data-m="3d" class="on">3D</button><button data-m="wiring">Wiring</button></div>
+    </div>
     <div class="vbar" role="toolbar" aria-label="View">
       <div class="seg" id="views">
         <button data-view="front">Front</button><button data-view="angle" class="on">3/4</button><button data-view="side">Side</button><button data-view="top">Top</button><button data-view="back">Rear</button>

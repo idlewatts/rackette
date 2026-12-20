@@ -46,7 +46,7 @@ export const WHERE = [['left', 'Left'], ['right', 'Right'], ['top', 'On top'], [
 export function newOff(kind = 'device') {
   const K = OFF[kind] || OFF.device;
   return { id: uid(), kind, name: '', where: K.where, dist: K.dist ?? 0.3, w: K.w, h: K.h, d: K.d, color: 'black',
-    ports: '', outlets: K.outlets || '', maxW: K.maxW || '', watts: '', price: '', link: '', notes: '' };
+    ports: '', outlets: K.outlets || '', maxW: K.maxW || '', battery: '', watts: '', price: '', link: '', notes: '' };
 }
 // Fill in anything an older or imported build is missing.
 export function normalizeWiring(b) {
@@ -143,11 +143,44 @@ export function feeds(b) {
   return f;
 }
 export function supplyOf(n) {
-  if (n.kind === 'off') return { outlets: num(n.ref.outlets), maxW: num(n.ref.maxW) };
-  if (n.kind === 'item' && (n.ref.type === 'power' || n.ref.type === 'ups')) return { outlets: num(n.ref.opts.outlets), maxW: num(n.ref.opts.maxW) };
+  if (n.kind === 'off') return { outlets: num(n.ref.outlets), maxW: num(n.ref.maxW), ...(batteryOf(n) ? { battery: batteryOf(n).battery } : {}) };
+  if (n.kind === 'item' && (n.ref.type === 'power' || n.ref.type === 'ups')) return { outlets: num(n.ref.opts.outlets), maxW: num(n.ref.opts.maxW), ...(batteryOf(n) ? { battery: batteryOf(n).battery } : {}) };
   if (n.kind === 'item' && n.ref.type === 'network' && n.ref.opts.poe) return { poeW: num(n.ref.opts.poeW), poePorts: num(n.ref.opts.poePorts) };
   return {};
 }
+// UPS outlets: the first `battery` outlets run on battery (and surge), the rest are surge only. Blank = all on battery.
+export function batteryOf(n) {
+  const ups = n && ((n.kind === 'off' && n.ref.kind === 'ups') || (n.kind === 'item' && n.ref.type === 'ups'));
+  if (!ups) return null;
+  const outlets = num(n.kind === 'off' ? n.ref.outlets : n.ref.opts.outlets), raw = n.kind === 'off' ? n.ref.battery : n.ref.opts.battery;
+  const battery = raw === '' || raw == null ? outlets : clamp(num(raw), 0, outlets);
+  return { outlets, battery, surge: outlets - battery };
+}
+// 'battery' or 'surge' for a port on a UPS ("Outlet 7"), else null.
+export function outletBackup(n, port) {
+  const B = batteryOf(n), m = /^(?:Rear )?Outlet (\d+)$/.exec(port || '');
+  if (!B || !m) return null;
+  return +m[1] <= B.battery ? 'battery' : 'surge';
+}
+// For every device: 'battery' (stays on in an outage), 'surge' (a surge-only UPS outlet upstream: off in an outage),
+// 'unknown' (on a UPS, outlet not picked) or null (no UPS upstream).
+export function backupMap(b) {
+  const N = nodes(b), F = feeds(b), out = new Map();
+  const walk = (id, seen = new Set()) => {
+    if (out.has(id)) return out.get(id);
+    if (seen.has(id)) return null; seen.add(id);
+    const l = F.get(id); let r = null;
+    if (l) {
+      const src = N.get(l.from);
+      if (batteryOf(src)) { const B = batteryOf(src); r = outletBackup(src, l.fp) || (B.surge ? 'unknown' : 'battery'); }
+      else r = walk(l.from, seen);
+    }
+    out.set(id, r); return r;
+  };
+  for (const id of N.keys()) walk(id);
+  return out;
+}
+
 // Power tree: who feeds whom, and the draw at every branch (own watts + everything it powers).
 export function powerTree(b) {
   const N = nodes(b), F = feeds(b), kids = new Map(), draw = new Map();

@@ -1,6 +1,6 @@
 // 2D wiring diagram: every wired device as a box, columns by depth along the cables (wall and modem on the
 // left), each column ordered by barycenter, cables drawn as bezier curves styled by kind.
-import { nodes, feeds, supplyOf, powerTree, wiringWarnings, owner, carries, isPower, plugOf, linkColor, KINDS, OFF } from './wiring.js';
+import { nodes, feeds, supplyOf, powerTree, wiringWarnings, owner, carries, isPower, plugOf, linkColor, KINDS, OFF, batteryOf, outletBackup, backupMap } from './wiring.js';
 import { num, TYPES } from './model.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -10,35 +10,41 @@ const cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 const fmtW = w => `${Math.round(w * 10) / 10} W`;
 
 // How a cable is drawn: colour, width, dash and an optional pill.
-function edgeStyle(l) {
-  let color = C[l.kind] || C.other, width = 2, dash = '', pill = '';
+export const BACKUP = { battery: ['Battery', '#2e9e5b'], surge: ['Surge only', '#c98a00'] };
+function edgeStyle(l, bk = null) {
+  let color = C[l.kind] || C.other, width = 2, dash = '', pill = '', pillColor = '';
+  if (l.kind === 'power' && BACKUP[bk]) [pill, pillColor] = BACKUP[bk];
   if (l.kind === 'eth' && l.poe) { color = C.poe; width = 3.2; pill = 'PoE'; }
   if (l.kind === 'usb' && l.bus !== false) pill = 'USB power';
   if (l.kind === 'video' || (l.kind === 'usb' && l.bus === false)) dash = '1.5 4.5';
   if (l.planned) dash = '7 5';
-  return { color, width, dash, pill };
+  return { color, width, dash, pill, pillColor: pillColor || color };
 }
 
 const inFilter = (l, f) => (f === 'power' ? carries(l) : f === 'data' ? l.kind !== 'power' : true);
 
 // How a device gets its power: one badge, plus a load badge for devices that hand power out.
-function badges(n, F, T, N) {
+function badges(n, F, T, N, BK) {
   const out = [], l = F.get(n.id);
   if (n.kind === 'off' && n.ref.kind === 'outlet') out.push(['src', 'Source']);
   else if (l?.kind === 'power') {
     const psu = n.psu === 'brick' ? 'Brick' : n.psu === 'charger' ? 'Charger' : '';
-    out.push(['pw', [psu, l.fp || 'Outlet'].filter(Boolean).join(' · ')]);
+    const ob = outletBackup(N.get(l.from), l.fp);
+    out.push(['pw', [psu, l.fp || 'Outlet', ob === 'battery' ? 'battery' : ob === 'surge' ? 'surge only' : ''].filter(Boolean).join(' · ')]);
   } else if (l?.kind === 'eth') out.push(['poe', l.fp ? `PoE · ${l.fp}` : 'PoE']);
   else if (l?.kind === 'usb') out.push(['usb', l.fp ? `USB power · ${l.fp}` : 'USB power']);
   else if (n.watts > 0) out.push(['none', 'No power cable']);
   else out.push(['unk', 'No power listed']);
+  if (BK.get(n.id) === 'surge') out.push(['none', 'Off in a power outage']);
   // Supply: outlets and watts used out of what it offers.
   const s = supplyOf(n), ks = T.kids.get(n.id) || [];
   const mains = ks.filter(k => k.kind === 'power'), poe = ks.filter(k => k.kind === 'eth');
   const sum = ls => ls.reduce((a, k) => a + (T.draw.get(k.to) || 0), 0);
   if (s.outlets || s.maxW) {
-    const w = sum(mains), over = (s.outlets && mains.length > s.outlets) || (s.maxW && w > s.maxW);
-    const parts = [s.outlets ? `${mains.length}/${s.outlets} outlets` : `${mains.length} plugs`, s.maxW ? `${fmtW(w)} of ${s.maxW} W` : w ? fmtW(w) : ''];
+    const w = sum(mains), over = (s.outlets && mains.length > s.outlets) || (s.maxW && w > s.maxW), B = batteryOf(n);
+    const on = k => mains.filter(m => outletBackup(n, m.fp) === k).length;
+    const outs = B && B.surge ? `Battery ${on('battery')}/${B.battery} · Surge only ${on('surge')}/${B.surge}` : s.outlets ? `${mains.length}/${s.outlets} outlets` : `${mains.length} plugs`;
+    const parts = [outs, s.maxW ? `${fmtW(w)} of ${s.maxW} W` : w ? fmtW(w) : ''];
     out.push([over ? 'over' : 'sup', parts.filter(Boolean).join(' · ')]);
   }
   if (s.poeW || s.poePorts) {
@@ -50,7 +56,7 @@ function badges(n, F, T, N) {
 }
 
 export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr', onPick = () => {} } = {}) {
-  const N = nodes(build), F = feeds(build), T = powerTree(build);
+  const N = nodes(build), F = feeds(build), T = powerTree(build), BK = backupMap(build);
   const warn = new Map();
   for (const w of wiringWarnings(build)) if (w.id) { if (!warn.has(w.id)) warn.set(w.id, []); warn.get(w.id).push(w.s); }
   const links = (build.links || []).filter(l => N.has(l.from) && N.has(l.to) && l.from !== l.to && inFilter(l, filter));
@@ -96,7 +102,7 @@ export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr'
   const LR = dir !== 'tb', nrank = Math.max(...depth.values()) + 1;
   const box = new Map();
   for (const id of ids) {
-    const n = N.get(id), bs = badges(n, F, T, N);
+    const n = N.get(id), bs = badges(n, F, T, N, BK);
     const sub = n.kind === 'content' ? `in ${n.unit.name || 'unit'}` : n.kind === 'off' ? (OFF[n.ref.kind]?.label || 'Off rack') : '';
     const h = 26 + (sub ? 13 : 0) + bs.length * (LINE + 3) + 4;
     box.set(id, { n, bs, sub, h, w: NW });
@@ -239,7 +245,7 @@ export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr'
   const thick = ranks.map(list => Math.max(0, ...list.map(v => v.ms))), rstart = [];
   // Left to right, a gap with a pill in it (just before the device it feeds) gets room for the pill.
   const pillGap = new Set();
-  if (LR) for (const l of links) if (edgeStyle(l).pill) pillGap.add(V.get(chains.get(l.id).at(-1)).rank - 1);
+  if (LR) for (const l of links) if (edgeStyle(l, outletBackup(N.get(l.from), l.fp)).pill) pillGap.add(V.get(chains.get(l.id).at(-1)).rank - 1);
   // Gaps widen with the number of cables crossing them, so busy gaps don't turn into knots.
   const GB = LR ? GX : 56, gapAfter = r => { const n = ranks[r].reduce((a, v) => a + v.outs.length, 0); return Math.max(pillGap.has(r) ? 110 : 0, Math.min(GB * 2.2, GB + Math.max(0, n - 3) * 6)); };
   thick.reduce((m, t, r) => { rstart[r] = m; return m + t + gapAfter(r); }, 0);
@@ -294,7 +300,7 @@ export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr'
     return { s: `C${c1[0]} ${c1[1]} ${c2[0]} ${c2[1]} ${x2} ${y2}`, m: [bz(x1, c1[0], c2[0], x2), bz(y1, c1[1], c2[1], y2)] }; // pill near the device it feeds
   };
   for (const l of links) {
-    const ch = chains.get(l.id), st = edgeStyle(l), pts = [anc.get(l.id + 'out')];
+    const ch = chains.get(l.id), st = edgeStyle(l, outletBackup(N.get(l.from), l.fp)), pts = [anc.get(l.id + 'out')];
     for (const id of ch.slice(1, -1)) { const v = V.get(id), c = cpos.get(id); pts.push([rstart[v.rank], c], [rstart[v.rank] + thick[v.rank], c]); }
     pts.push(anc.get(l.id + 'in'));
     const [sx, sy] = xy(...pts[0]); let d = `M${sx} ${sy}`, pm = null;
@@ -310,7 +316,7 @@ export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr'
     edges.push(`<path class="${cls}" d="${d}" stroke="${st.color}" stroke-width="${st.width}"${st.dash ? ` stroke-dasharray="${st.dash}"` : ''}><title>${esc(tip)}</title></path>`);
     if (st.pill && pm) {
       const pw = st.pill.length * 6.2 + 12;
-      pills.push(`<g class="wpill${dim && !hot.has(l.id) ? ' dim' : ''}" transform="translate(${pm[0] - pw / 2} ${pm[1] - 8})"><rect width="${pw}" height="16" rx="8" fill="${st.color}"/><text x="${pw / 2}" y="11.5">${st.pill}</text></g>`);
+      pills.push(`<g class="wpill${dim && !hot.has(l.id) ? ' dim' : ''}" transform="translate(${pm[0] - pw / 2} ${pm[1] - 8})"><rect width="${pw}" height="16" rx="8" fill="${st.pillColor}"/><text x="${pw / 2}" y="11.5">${st.pill}</text></g>`);
     }
   }
 
@@ -431,6 +437,8 @@ export function renderLegend(el, build, { mode = '3d', filter = 'all' } = {}) {
       const label = { power: 'Power', poe: 'Ethernet', eth: 'Ethernet', usbp: 'USB', usbd: 'USB, data only', video: 'HDMI / DP', other: 'Other' }[k];
       row(k, swatch(st.color, st.width, st.dash), label + (st.pill ? ' ' + pill(st.pill, st.color) : ''));
     }
+    for (const k of ['battery', 'surge']) if (shown.some(l => l.kind === 'power' && outletBackup(N.get(l.from), l.fp) === k))
+      row('ups-' + k, swatch(C.power), (k === 'battery' ? 'UPS battery outlet' : 'UPS surge-only outlet') + ' ' + pill(...BACKUP[k]));
     if (shown.some(l => l.planned)) row('planned', swatch('currentColor', 2, '7 5'), 'Planned (not bought yet)');
   } else {
     if (filter === 'off') { el.hidden = true; return; }

@@ -7,7 +7,7 @@ import { renderWiring, renderLegend, zoomWiring, resetWiringView } from './diagr
 import { VENT_STYLES } from './faces.js';
 import { parseModel, isModelFile, autoOrient, sizeOf, rotMatrix, toB64, fromB64, mkey } from './models.js';
 import { OFF, KINDS, ADAPTERS, WHERE, plugOf, newOff, newLink, normalizeWiring, pruneLinks, nodes, owner, portsOf, powerTree, netTree, supplyOf,
-  wiringWarnings, extraPorts, routes, buyLen, fmtM, cableLen, linkColor, sampleWiring, trayHost } from './wiring.js';
+  wiringWarnings, extraPorts, outletBackup, routes, buyLen, fmtM, cableLen, linkColor, sampleWiring, trayHost } from './wiring.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -434,7 +434,7 @@ function typeSection(it) {
     fan: () => fanSection(it),
     compute: () => field('Kind', seg('opts.kind', o.kind, [['Mini PC', 'Mini PC'], ['SBC', 'SBC'], ['Server', 'Server'], ['Blades', 'Blades']])) + field('Nodes', stepper('opts.nodes', o.nodes, 'Nodes side by side')),
     power: () => field('Outlets', stepper('opts.outlets', o.outlets, 'Outlets')) + field('Outlets on', seg('opts.face', o.face === 'rear' ? 'rear' : 'front', [['front', 'Front'], ['rear', 'Rear']])) + trayField(it) + field('Type', seg('opts.style', o.style, [['us', 'US'], ['eu', 'EU'], ['uk', 'UK'], ['usb', 'USB-C PD']])) + field('Max W', `<input type="number" data-k="opts.maxW" value="${esc(o.maxW)}" min="0" step="10" placeholder="Rated load">`),
-    ups: () => field('Outlets', stepper('opts.outlets', o.outlets, 'Outlets')) + field('Max W', `<input type="number" data-k="opts.maxW" value="${esc(o.maxW)}" min="0" step="10" placeholder="Rated watts">`),
+    ups: () => field('Outlets', stepper('opts.outlets', o.outlets, 'Outlets')) + field('Max W', `<input type="number" data-k="opts.maxW" value="${esc(o.maxW)}" min="0" step="10" placeholder="Rated watts">`) + batteryField(o.battery, 'data-k="opts.battery"', num(o.outlets)),
     shelf: () => field('Front', seg('opts.lip', o.lip === 'vent' ? 'vslot' : o.lip, [['open', 'Open'], ...VENT_STYLES])) + (o.lip !== 'open' ? holeSize(o) : ''),
     blank: () => field('Style', seg('opts.style', o.style, [['solid', 'Solid'], ...VENT_STYLES, ['brush', 'Brush strip']])) + (VENT_STYLES.some(v => v[0] === o.style) ? holeSize(o) : '') + `<p class="note">For an exact printed design, drop its STL or 3MF above. With a multi-plate 3MF you pick the plate.</p>`,
   }[it.type];
@@ -525,6 +525,12 @@ function addCable(anchor, end) {
     openLink = l.id; change(() => build.links.push(l));
   });
 }
+// UPS: how many outlets run on battery (outlets 1–N); the rest are surge only.
+function batteryField(v, attr, outlets) {
+  const b = v === '' || v == null ? outlets : Math.min(num(v), outlets);
+  return field('Battery outlets', `<input type="number" ${attr} value="${esc(v ?? '')}" min="0" max="${outlets}" step="1" placeholder="All ${outlets}" aria-label="Outlets on battery">`)
+    + `<p class="note" style="margin:-3px 0 7px">${b < outlets ? `Outlets 1–${b} run on battery and surge; ${b + 1}–${outlets} are surge only and go off in a power outage.` : 'Every outlet runs on battery. If some are surge only, enter how many are on battery (numbered first).'}</p>`;
+}
 function nodeSelect(key, cur, N) {
   const opt = (id, label) => `<option value="${id}"${id === cur ? ' selected' : ''}>${esc(label)}</option>`;
   const rack = [...build.items].sort((a, b) => b.u - a.u).flatMap(it => [opt(it.id, `${rangeLabel(build, it)} · ${N.get(it.id).name}`), ...(canHold(it.type) ? it.contents.map(c => opt(c.id, `   ↳ ${N.get(c.id).name}`)) : [])]);
@@ -538,7 +544,7 @@ function portSelect(key, l, id, N) {
   const ps = portsOf(n), extra = extraPorts(n, l.kind, key === 'fp' ? 'from' : 'to').filter(x => !ps.some(p => p.label === x));
   if (cur && !ps.some(p => p.label === cur) && !extra.includes(cur)) extra.unshift(cur);
   const o = (v, label) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(label)}</option>`;
-  return `<select data-l="${key}" aria-label="Port"><option value="">Any port</option>${ps.map(p => o(p.label, p.label + (used.has(p.label) ? ' (used)' : ''))).join('')}${extra.length ? `<optgroup label="Not in its I/O (over capacity)">${extra.map(x => o(x, x + ' +')).join('')}</optgroup>` : ''}</select>`;
+  return `<select data-l="${key}" aria-label="Port"><option value="">Any port</option>${ps.map(p => { const ob = outletBackup(n, p.label); return o(p.label, p.label + (ob === 'battery' ? ' · battery' : ob === 'surge' ? ' · surge only' : '') + (used.has(p.label) ? ' (used)' : '')); }).join('')}${extra.length ? `<optgroup label="Not in its I/O (over capacity)">${extra.map(x => o(x, x + ' +')).join('')}</optgroup>` : ''}</select>`;
 }
 function cablesSection(ids, end) {
   const N = nodes(build), mine = build.links.filter(l => ids.has(l.from) || ids.has(l.to));
@@ -593,6 +599,7 @@ function renderOff(o) {
     <div class="sec"><h3>Ports & supply</h3>
       ${field('Ports', `<input type="text" data-o="ports" value="${esc(o.ports)}" placeholder="e.g. 4x rj45, usbc, dc" aria-label="Ports">`)}
       ${supplies ? `<div class="f2">${field('Outlets', `<input type="number" data-o="outlets" value="${esc(o.outlets)}" min="0" step="1">`)}${field('Max W', `<input type="number" data-o="maxW" value="${esc(o.maxW)}" min="0" step="10">`)}</div>` : ''}
+      ${o.kind === 'ups' ? batteryField(o.battery, 'data-o="battery"', num(o.outlets)) : ''}
     </div>
     ${cablesSection(new Set([o.id]), o.id)}
     <div class="sec"><h3>Cost & power</h3>
@@ -618,7 +625,7 @@ function powerSection() {
     if (s.maxW) cap.push(`${Math.round(mains.reduce((a, l) => a + T.draw.get(l.to), 0))}/${s.maxW} W`);
     if (poe.length) cap.push(`PoE ${Math.round(poe.reduce((a, l) => a + T.draw.get(l.to), 0))}${s.poeW ? '/' + s.poeW : ''} W`);
     const over = (s.outlets && mains.length > s.outlets) || (s.maxW && T.draw.get(id) - n.watts > s.maxW);
-    rows.push(`<button type="button" class="tn${via?.planned ? ' plan' : ''}" data-pick="${owner(n)}" style="--d:${d};--t:${n.tint}"><i></i><span>${esc(n.name)}${via ? `<em>${via.kind === 'eth' ? 'PoE' : via.kind === 'usb' ? 'USB' : via.kind === 'power' && n.psu === 'brick' ? 'brick' : via.kind === 'power' && n.psu === 'charger' ? 'charger' : ''}${via.fp ? ` · ${esc(via.fp)}` : ''}</em>` : ''}${cap.length ? `<em class="${over ? 'w' : ''}">${cap.join(' · ')}</em>` : ''}</span><b>${W(T.draw.get(id))}</b></button>`);
+    rows.push(`<button type="button" class="tn${via?.planned ? ' plan' : ''}" data-pick="${owner(n)}" style="--d:${d};--t:${n.tint}"><i></i><span>${esc(n.name)}${via ? `<em>${via.kind === 'eth' ? 'PoE' : via.kind === 'usb' ? 'USB' : via.kind === 'power' && n.psu === 'brick' ? 'brick' : via.kind === 'power' && n.psu === 'charger' ? 'charger' : ''}${via.fp ? ` · ${esc(via.fp)}` : ''}${(ob => (ob ? ` · ${ob === 'battery' ? 'battery' : 'surge only'}` : ''))(outletBackup(T.N.get(via.from), via.fp))}</em>` : ''}${cap.length ? `<em class="${over ? 'w' : ''}">${cap.join(' · ')}</em>` : ''}</span><b>${W(T.draw.get(id))}</b></button>`);
     for (const l of ks) walk(l.to, d + 1, l, seen);
   };
   const seen = new Set();

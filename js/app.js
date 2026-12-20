@@ -3,7 +3,7 @@ import { TYPES, COLORS, FRAMES, DRIVES, U, newItem, newContent, newBuild, normal
   uLabel, rangeLabel, driveLayout, fanLayout, gridLayout, FAN_SIZES, driveFit, contentsLayout, canHold, parsePorts, stats, nameFromUrl, isUrl, uid, clamp, num } from './model.js';
 import * as store from './store.js';
 import { createView } from './scene.js';
-import { renderWiring } from './diagram.js';
+import { renderWiring, renderLegend } from './diagram.js';
 import { VENT_STYLES } from './faces.js';
 import { parseModel, isModelFile, autoOrient, sizeOf, rotMatrix, toB64, fromB64, mkey } from './models.js';
 import { OFF, KINDS, ADAPTERS, WHERE, plugOf, newOff, newLink, normalizeWiring, pruneLinks, nodes, owner, portsOf, powerTree, netTree, supplyOf,
@@ -141,6 +141,14 @@ let scene;
 function renderScene() {
   if (mode === 'wiring') renderWiring($('#wiring'), build, { sel, filter: wfilter, dir: wdir, onPick: id => select(id) });
   else scene?.set({ build, sel, xray, labels, wires, photos, models, view });
+  renderLegend($('#legend'), build, mode === 'wiring' ? { mode, filter: wfilter } : { mode, filter: wires });
+}
+// Key: open or folded, remembered.
+{
+  const shut = (() => { let v = null; try { v = localStorage.getItem('rackette.key'); } catch {} return v ? v === 'shut' : innerWidth < 760; })();
+  const set = v => { $('#legend').classList.toggle('shut', v); $('#legendBtn').setAttribute('aria-expanded', !v); };
+  set(shut);
+  $('#legendBtn').addEventListener('click', () => { const v = !$('#legend').classList.contains('shut'); set(v); try { localStorage.setItem('rackette.key', v ? 'shut' : 'open'); } catch {} });
 }
 // 3D | Wiring: the wiring panel covers the view; the 3D scene catches up when it comes back.
 $('#mode').addEventListener('click', e => {

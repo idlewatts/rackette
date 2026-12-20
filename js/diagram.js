@@ -238,8 +238,10 @@ export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr'
     boxes.push(`<g class="${cls}" data-id="${esc(owner(n))}" transform="translate(${b.x} ${b.y})" role="button" tabindex="0"><title>${esc(title)}</title>${inner}</g>`);
   }
 
-  el.innerHTML = `<svg class="wsvg" style="width:100%;max-width:${W}px;min-width:${Math.round(W * 0.9)}px" viewBox="0 0 ${W} ${H + PADT + PADB}" data-dir="${LR ? 'lr' : 'tb'}" role="img" aria-label="Wiring diagram">
-    <g class="wedges">${edges.join('')}</g>${pills.join('')}${boxes.join('')}</svg>`;
+  el.innerHTML = `<svg class="wsvg" data-dir="${LR ? 'lr' : 'tb'}" role="img" aria-label="Wiring diagram">
+    <g class="wview"><g class="wedges">${edges.join('')}</g>${pills.join('')}${boxes.join('')}</g></svg>`;
+  el._size = [W, H + PADT + PADB];
+  panZoom(el); applyView(el);
   const svg = el.firstElementChild;
   // Trim names and subtitles that would run past their box (measured, so it holds for any font).
   for (const t of svg.querySelectorAll('.wname,.wsub')) {
@@ -250,6 +252,71 @@ export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr'
   }
   svg.onclick = e => { const g = e.target.closest('.wn'); onPick(g ? g.dataset.id : null); };
   svg.onkeydown = e => { const g = e.target.closest('.wn'); if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onPick(g.dataset.id); } };
+}
+
+// ---- pan and zoom, like the 3D view: scroll or pinch to zoom, drag to move, double-click to fit ----
+// The view lives on the panel element (el._v = { x, y, k }), so it survives re-renders; null means "fit".
+const clampK = k => Math.min(4, Math.max(0.15, k));
+function fitView(el) {
+  const [W, H] = el._size || [1, 1], cw = el.clientWidth, ch = el.clientHeight;
+  if (!cw || !ch) return { x: 0, y: 0, k: 1 };
+  const k = clampK(Math.min(1, (cw - 16) / W, (ch - 16) / H));
+  return { x: (cw - W * k) / 2, y: Math.max(0, (ch - H * k) / 2), k };
+}
+const view = el => el._v || fitView(el);
+function applyView(el) {
+  const g = el.querySelector('.wview'); if (!g) return;
+  const v = view(el); g.setAttribute('transform', `translate(${v.x} ${v.y}) scale(${v.k})`);
+}
+function zoomAt(el, mx, my, f) {
+  const v = view(el), k = clampK(v.k * f);
+  el._v = { k, x: mx - ((mx - v.x) * k) / v.k, y: my - ((my - v.y) * k) / v.k }; applyView(el);
+}
+// Buttons: 'in', 'out' (around the middle) or 'fit'.
+export function zoomWiring(el, how) {
+  if (how === 'fit') { el._v = null; applyView(el); return; }
+  zoomAt(el, el.clientWidth / 2, el.clientHeight / 2, how === 'in' ? 1.25 : 0.8);
+}
+// Forget the pan and zoom, so the next render fits the diagram.
+export function resetWiringView(el) { el._v = null; }
+function panZoom(el) {
+  if (el._pz) return; el._pz = true;
+  const ptrs = new Map(); let base = null, moved = false;
+  const at = e => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  const rebase = () => { base = { v: { ...view(el) }, pts: new Map(ptrs) }; };
+  el.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    ptrs.set(e.pointerId, at(e)); rebase(); if (ptrs.size === 1) moved = false;
+  });
+  el.addEventListener('pointermove', e => {
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.set(e.pointerId, at(e));
+    const ids = [...ptrs.keys()], b = base.v;
+    if (ids.length === 1) {
+      const [sx, sy] = base.pts.get(ids[0]), [x, y] = ptrs.get(ids[0]);
+      if (!moved && Math.hypot(x - sx, y - sy) < 5) return; // still a click
+      if (!moved) { moved = true; el.setPointerCapture(e.pointerId); el.classList.add('panning'); }
+      el._v = { k: b.k, x: b.x + x - sx, y: b.y + y - sy };
+    } else {
+      const [a0, b0] = ids.slice(0, 2).map(i => base.pts.get(i)), [a1, b1] = ids.slice(0, 2).map(i => ptrs.get(i));
+      const d0 = Math.hypot(a0[0] - b0[0], a0[1] - b0[1]) || 1, d1 = Math.hypot(a1[0] - b1[0], a1[1] - b1[1]);
+      const m0 = [(a0[0] + b0[0]) / 2, (a0[1] + b0[1]) / 2], m1 = [(a1[0] + b1[0]) / 2, (a1[1] + b1[1]) / 2];
+      const k = clampK(b.k * (d1 / d0));
+      el._v = { k, x: m1[0] - ((m0[0] - b.x) / b.k) * k, y: m1[1] - ((m0[1] - b.y) / b.k) * k }; moved = true;
+    }
+    applyView(el);
+  });
+  const up = e => { if (!ptrs.delete(e.pointerId)) return; rebase(); if (!ptrs.size) el.classList.remove('panning'); };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  // A drag isn't a click: don't select or clear the selection after panning.
+  el.addEventListener('click', e => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
+  el.addEventListener('wheel', e => {
+    e.preventDefault();
+    const [mx, my] = at(e), dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+    zoomAt(el, mx, my, Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0015)));
+  }, { passive: false });
+  el.addEventListener('dblclick', e => { if (!e.target.closest('.wn')) zoomWiring(el, 'fit'); });
+  new ResizeObserver(() => { if (!el._v) applyView(el); }).observe(el);
 }
 
 // Key: what each line means in the current view, listing only what this rack uses under the current filter.

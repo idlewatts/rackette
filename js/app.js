@@ -3,7 +3,7 @@ import { TYPES, COLORS, FRAMES, DRIVES, U, newItem, newContent, newBuild, normal
   uLabel, rangeLabel, driveLayout, fanLayout, gridLayout, FAN_SIZES, driveFit, contentsLayout, canHold, parsePorts, stats, nameFromUrl, isUrl, uid, clamp, num } from './model.js';
 import * as store from './store.js';
 import { createView } from './scene.js';
-import { renderWiring, renderLegend } from './diagram.js';
+import { renderWiring, renderLegend, zoomWiring, resetWiringView } from './diagram.js';
 import { VENT_STYLES } from './faces.js';
 import { parseModel, isModelFile, autoOrient, sizeOf, rotMatrix, toB64, fromB64, mkey } from './models.js';
 import { OFF, KINDS, ADAPTERS, WHERE, plugOf, newOff, newLink, normalizeWiring, pruneLinks, nodes, owner, portsOf, powerTree, netTree, supplyOf,
@@ -155,7 +155,7 @@ $('#mode').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.dataset.m === mode) return;
   mode = b.dataset.m; for (const x of $('#mode').children) x.classList.toggle('on', x === b);
   const w = mode === 'wiring';
-  $('#view').classList.toggle('wmode', w); $('#wiring').hidden = !w; $('#wfilter').hidden = !w; $('#wdir').hidden = !w;
+  $('#view').classList.toggle('wmode', w); $('#wiring').hidden = !w; $('#wfilter').hidden = !w; $('#wdir').hidden = !w; $('#wzoom').hidden = !w; resetWiringView($('#wiring'));
   $('#view').setAttribute('aria-label', w ? 'Wiring diagram' : '3D rack view');
   if (!w) $('#wiring').innerHTML = '';
   renderScene();
@@ -165,9 +165,10 @@ $('#wdir').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   wdir = b.dataset.d; for (const x of $('#wdir').children) x.classList.toggle('on', x === b);
   try { localStorage.setItem('rackette.wdir', wdir); } catch {}
-  $('#wiring').scrollTo(0, 0); renderScene();
+  resetWiringView($('#wiring')); renderScene();
 });
-$('#wfilter').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; wfilter = b.dataset.f; for (const x of $('#wfilter').children) x.classList.toggle('on', x === b); renderScene(); });
+$('#wfilter').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; wfilter = b.dataset.f; for (const x of $('#wfilter').children) x.classList.toggle('on', x === b); resetWiringView($('#wiring')); renderScene(); });
+$('#wzoom').addEventListener('click', e => { const b = e.target.closest('button'); if (b) zoomWiring($('#wiring'), b.dataset.z); });
 
 // ---------- elevation ----------
 function renderSlots() {

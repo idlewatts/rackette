@@ -152,6 +152,33 @@ export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr'
     }
   }
 
+  // Then swap neighbouring blocks (a group moves whole) whenever that removes crossings.
+  const crossBetween = r => {
+    if (r < 0 || r >= nrank - 1) return 0;
+    const segs = [];
+    for (const v of ranks[r]) for (const o of v.outs) if (V.get(o).rank === r + 1) segs.push([idx.get(v.id), idx.get(o)]);
+    let c = 0;
+    for (let i = 0; i < segs.length; i++) for (let j = i + 1; j < segs.length; j++)
+      if ((segs[i][0] - segs[j][0]) * (segs[i][1] - segs[j][1]) < 0) c++;
+    return c;
+  };
+  const runs = list => { const out = []; for (const v of list) { const l = out.at(-1); if (l && v.real && gk.get(l[0].id) === gk.get(v.id)) l.push(v); else out.push([v]); } return out; };
+  for (let pass = 0; pass < 6; pass++) {
+    let better = false;
+    for (let r = 0; r < nrank; r++) {
+      let rs = runs(ranks[r]);
+      for (let i = 0; i + 1 < rs.length; i++) {
+        if (r === 0 && (rs[i].some(v => v.real && isHead(v.id)) !== rs[i + 1].some(v => v.real && isHead(v.id)))) continue;
+        const before = crossBetween(r - 1) + crossBetween(r);
+        const sw = [...rs]; [sw[i], sw[i + 1]] = [sw[i + 1], sw[i]];
+        ranks[r] = sw.flat(); reindex(r);
+        if (crossBetween(r - 1) + crossBetween(r) < before) { rs = sw; better = true; } else { ranks[r] = rs.flat(); reindex(r); }
+      }
+    }
+    if (!better) break;
+  }
+  let crossings = 0; for (let r = 0; r < nrank - 1; r++) crossings += crossBetween(r);
+
   // Cross-axis positions: pull each block toward its neighbours, keeping order and spacing.
   const FP = 10, GIN = LR ? 10 : 12; // frame padding, gap inside a group
   const gap = (a, b) => (a.real && b.real ? GY + (LR ? 0 : 6) : a.real || b.real ? 14 : 9);
@@ -187,6 +214,20 @@ export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr'
       place(list, want);
     }
   }
+  // Straighten long cables: slide each lane toward its chain's average, within the room its neighbours leave.
+  const inGrp = new Set();
+  for (const list of ranks) for (const B of blocksOf(list)) if (B.grp) for (const v of B.vs) inGrp.add(v.id);
+  const room = (a, b) => gap(a, b) + (inGrp.has(a.id) || inGrp.has(b.id) ? FP + (LR ? 8 : 0) : 0);
+  for (let pass = 0; pass < 3; pass++) for (const ch of chains.values()) {
+    const ds = ch.slice(1, -1).map(id => V.get(id)); if (!ds.length) continue;
+    const ends = [V.get(ch[0]), V.get(ch.at(-1))].map(mid);
+    const t = (ds.reduce((a, v) => a + cpos.get(v.id), 0) + ends[0] + ends[1]) / (ds.length + 2);
+    for (const v of ds) {
+      const list = ranks[v.rank], i = idx.get(v.id), a = list[i - 1], b = list[i + 1];
+      const lo = a ? cpos.get(a.id) + a.cs + room(a, v) : -Infinity, hi = b ? cpos.get(b.id) - room(v, b) : Infinity;
+      if (lo <= hi) cpos.set(v.id, Math.min(hi, Math.max(lo, t)));
+    }
+  }
   const frames = [];
   for (const list of ranks) for (const B of blocksOf(list)) if (B.grp && B.vs.every(v => v.real))
     frames.push({ key: B.key, vs: B.vs, c0: cpos.get(B.vs[0].id) - FP, c1: cpos.get(B.vs.at(-1).id) + B.vs.at(-1).cs + FP });
@@ -196,8 +237,12 @@ export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr'
 
   // Main-axis positions: each rank as thick as its biggest box.
   const thick = ranks.map(list => Math.max(0, ...list.map(v => v.ms))), rstart = [];
-  const GM = LR ? GX : 64;
-  thick.reduce((m, t, r) => { rstart[r] = m; return m + t + GM; }, 0);
+  // Left to right, a gap with a pill in it (just before the device it feeds) gets room for the pill.
+  const pillGap = new Set();
+  if (LR) for (const l of links) if (edgeStyle(l).pill) pillGap.add(V.get(chains.get(l.id).at(-1)).rank - 1);
+  // Gaps widen with the number of cables crossing them, so busy gaps don't turn into knots.
+  const GB = LR ? GX : 56, gapAfter = r => { const n = ranks[r].reduce((a, v) => a + v.outs.length, 0); return Math.max(pillGap.has(r) ? 110 : 0, Math.min(GB * 2.2, GB + Math.max(0, n - 3) * 6)); };
+  thick.reduce((m, t, r) => { rstart[r] = m; return m + t + gapAfter(r); }, 0);
   const mainLen = rstart[nrank - 1] + thick[nrank - 1];
   const P0 = LR ? PADX : PADT, Q0 = LR ? PADT : PADX;
   // (main, cross) -> [x, y]
@@ -242,10 +287,11 @@ export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr'
     return `<g class="wgrp${off ? ' dim' : ''}"><rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" rx="10"/></g>`;
   });
   const edges = [], pills = [];
-  const curve = (a, b) => {
+  const curve = (a, b, t = 0.72) => {
     const dm = Math.max(18, (b[0] - a[0]) / 2), [x1, y1] = xy(a[0], a[1]), [x2, y2] = xy(b[0], b[1]);
     const [c1, c2] = LR ? [[x1 + dm, y1], [x2 - dm, y2]] : [[x1, y1 + dm], [x2, y2 - dm]];
-    return { s: `C${c1[0]} ${c1[1]} ${c2[0]} ${c2[1]} ${x2} ${y2}`, m: [(x1 + 3 * c1[0] + 3 * c2[0] + x2) / 8, (y1 + 3 * c1[1] + 3 * c2[1] + y2) / 8] };
+    const u = 1 - t, bz = (p, q, r, s2) => u * u * u * p + 3 * u * u * t * q + 3 * u * t * t * r + t * t * t * s2;
+    return { s: `C${c1[0]} ${c1[1]} ${c2[0]} ${c2[1]} ${x2} ${y2}`, m: [bz(x1, c1[0], c2[0], x2), bz(y1, c1[1], c2[1], y2)] }; // pill near the device it feeds
   };
   for (const l of links) {
     const ch = chains.get(l.id), st = edgeStyle(l), pts = [anc.get(l.id + 'out')];
@@ -254,7 +300,10 @@ export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr'
     const [sx, sy] = xy(...pts[0]); let d = `M${sx} ${sy}`, pm = null;
     for (let i = 1; i < pts.length; i++) {
       if (i % 2 === 0) { const [x, y] = xy(...pts[i]); d += `L${x} ${y}`; continue; } // through a lane
-      const cv = curve(pts[i - 1], pts[i]); d += cv.s; pm = cv.m; // across a gap; the pill sits on the last one
+      // Across a gap; the pill sits on the last one, near the device it feeds when there's room (left-to-right
+      // pills are wide, so in a short gap it stays in the middle, clear of the box).
+      const room = pts[i][0] - pts[i - 1][0], pw = st.pill ? st.pill.length * 6.2 + 12 : 0;
+      const cv = curve(pts[i - 1], pts[i], LR && room < pw * 2 + 40 ? 0.5 : 0.72); d += cv.s; pm = cv.m;
     }
     const tip = `${N.get(l.from).name}${l.fp ? ' · ' + l.fp : ''} → ${N.get(l.to).name}${l.tp ? ' · ' + l.tp : ''}${l.planned ? ' (planned)' : ''}`;
     const cls = `we${dim ? (hot.has(l.id) ? ' hot' : ' dim') : ''}`;
@@ -284,7 +333,7 @@ export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr'
     boxes.push(`<g class="${cls}" data-id="${esc(owner(n))}" transform="translate(${b.x} ${b.y})" role="button" tabindex="0"><title>${esc(title)}</title>${inner}</g>`);
   }
 
-  el.innerHTML = `<svg class="wsvg" data-dir="${LR ? 'lr' : 'tb'}" role="img" aria-label="Wiring diagram">
+  el.innerHTML = `<svg class="wsvg" data-crossings="${crossings}" data-dir="${LR ? 'lr' : 'tb'}" role="img" aria-label="Wiring diagram">
     <g class="wview">${fr.join('')}<g class="wedges">${edges.join('')}</g>${frl.join('')}${pills.join('')}${boxes.join('')}</g></svg>`;
   el._size = [W, H + PADT + PADB];
   panZoom(el); applyView(el);

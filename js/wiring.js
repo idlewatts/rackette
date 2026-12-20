@@ -25,6 +25,14 @@ const I = {
   bridge: 'M4 9h16v8H4zM12 13h.01M8.5 6a5 5 0 0 1 7 0',
   camera: 'M3 7h12v10H3zM15 10.5l6-3.5v10l-6-3.5',
   drive: TYPES.storage.icon,
+  pc: 'M7 3h10v18H7zM10 7h4M10 10h4M12 16h.01',
+  laptop: 'M5 6h14v9H5zM3 18h18',
+  console: 'M7 8h10a4 4 0 0 1 4 4v1a3 3 0 0 1-5.4 1.8L14.5 14h-5l-1.1.8A3 3 0 0 1 3 13v-1a4 4 0 0 1 4-4zM8 10v4M6 12h4M15.5 11h.01M17.5 13h.01',
+  tv: 'M3 5h18v12H3zM8 21h8M12 17v4',
+  streamer: 'M4 9h16v6H4zM10.5 10.5l3 1.5-3 1.5z',
+  nas: 'M6 3h12v18H6zM10 7v6M14 7v6M9.5 17h.01',
+  printer: 'M7 9V4h10v5M5 9h14v7H5zM7 14h10v6H7z',
+  speaker: 'M7 3h10v18H7zM12 11a3 3 0 1 0 0 6 3 3 0 1 0 0-6zM12 7h.01',
   device: TYPES.custom.icon,
 };
 // Default size (mm), where it sits and what it supplies.
@@ -38,15 +46,30 @@ export const OFF = {
   bridge: { label: 'Bridge / hub', w: 90, h: 26, d: 90, tint: '#8fd0d8', where: 'top' },
   camera: { label: 'Camera', w: 95, h: 95, d: 110, tint: '#ff7a8a', where: 'away', dist: 15 },
   drive: { label: 'External drive', w: 80, h: 15, d: 115, tint: '#ffad5c', where: 'right' },
+  pc: { label: 'Desktop PC', w: 200, h: 420, d: 450, tint: '#7aa2f7', where: 'away', dist: 3, ports: 'ac, rj45, 4x usba, usbc, hdmi, dp', watts: 150 },
+  laptop: { label: 'Laptop', w: 320, h: 20, d: 220, tint: '#a3b8cc', where: 'away', dist: 2, ports: 'usbc, 2x usba, hdmi', watts: 45, psu: 'charger' },
+  console: { label: 'Game console', w: 105, h: 400, d: 270, tint: '#5ad1e6', where: 'away', dist: 5, ports: 'ac, rj45, hdmi, 2x usba, usbc', watts: 200 },
+  tv: { label: 'TV / monitor', w: 1230, h: 710, d: 80, tint: '#9d8cff', where: 'away', dist: 5, ports: 'ac, rj45, 3x hdmi, usba', watts: 100 },
+  streamer: { label: 'Streaming box', w: 100, h: 30, d: 100, tint: '#d68cff', where: 'away', dist: 5, ports: 'dc, rj45, hdmi', watts: 6, psu: 'brick' },
+  nas: { label: 'NAS', w: 150, h: 170, d: 230, tint: '#ffad5c', where: 'right', ports: 'dc, 2x rj45, 2x usba', watts: 25, psu: 'brick' },
+  printer: { label: 'Printer / 3D printer', w: 400, h: 250, d: 360, tint: '#c7a17a', where: 'away', dist: 3, ports: 'ac, rj45, usbb', watts: 30 },
+  speaker: { label: 'Smart speaker / display', w: 100, h: 150, d: 100, tint: '#ff9fb2', where: 'away', dist: 5, ports: 'dc', watts: 5, psu: 'brick' },
   device: { label: 'Other device', w: 100, h: 40, d: 100, tint: '#b5bac1', where: 'right' },
 };
+// How the + Add menu and the type picker group them.
+export const OFF_GROUPS = [
+  ['Power', ['outlet', 'ups', 'hub']],
+  ['Network', ['modem', 'router', 'bridge', 'radio', 'camera']],
+  ['Computers & media', ['pc', 'laptop', 'nas', 'drive', 'console', 'tv', 'streamer', 'speaker', 'printer']],
+  ['Anything else', ['device']],
+];
 for (const k in OFF) OFF[k].icon = I[k];
 export const WHERE = [['left', 'Left'], ['right', 'Right'], ['top', 'On top'], ['behind', 'Behind'], ['away', 'Away']];
 
 export function newOff(kind = 'device') {
   const K = OFF[kind] || OFF.device;
   return { id: uid(), kind, name: '', where: K.where, dist: K.dist ?? 0.3, w: K.w, h: K.h, d: K.d, color: 'black',
-    ports: '', outlets: K.outlets || '', maxW: K.maxW || '', battery: '', watts: '', price: '', link: '', notes: '' };
+    ports: K.ports || '', outlets: K.outlets || '', maxW: K.maxW || '', battery: '', watts: K.watts ?? '', psu: K.psu || '', price: '', link: '', notes: '' };
 }
 // Fill in anything an older or imported build is missing.
 export function normalizeWiring(b) {
@@ -260,7 +283,10 @@ export function offLayout(b) {
   const H = b.units * U, D = clamp(num(b.depth, 250), 80, 1200), out = new Map();
   const zone = { left: [], right: [], top: [], behind: [], away: [] };
   for (const o of b.off || []) {
-    const w = clamp(num(o.w, 80), 5, 1500), h = clamp(num(o.h, 40), 2, 1500), d = clamp(num(o.d, 80), 2, 1500);
+    let w = clamp(num(o.w, 80), 5, 1500), h = clamp(num(o.h, 40), 2, 1500), d = clamp(num(o.d, 80), 2, 1500);
+    // Away devices (another room) are drawn as stand-ins, scaled down so a TV or desktop doesn't hide the rack;
+    // their sizes and cable lengths stay real.
+    if (o.where === 'away') { const k = Math.min(1, 240 / Math.max(w, h, d)); w *= k; h *= k; d *= k; }
     (zone[o.where] || zone.right).push({ o, w, h, d, dist: num(o.dist, 0.3) });
   }
   const put = (e, x, y, z, a, n, nth) => out.set(e.o.id, { x, y, z, w: e.w, h: e.h, d: e.d, a, n, where: e.o.where in zone ? e.o.where : 'right', nth });

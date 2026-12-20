@@ -6,7 +6,7 @@ import { createView } from './scene.js';
 import { renderWiring, renderLegend, zoomWiring, resetWiringView } from './diagram.js';
 import { VENT_STYLES } from './faces.js';
 import { parseModel, isModelFile, autoOrient, sizeOf, rotMatrix, toB64, fromB64, mkey } from './models.js';
-import { OFF, KINDS, ADAPTERS, WHERE, plugOf, newOff, newLink, normalizeWiring, pruneLinks, nodes, owner, portsOf, powerTree, netTree, supplyOf,
+import { OFF, OFF_GROUPS, KINDS, ADAPTERS, WHERE, plugOf, newOff, newLink, normalizeWiring, pruneLinks, nodes, owner, portsOf, powerTree, netTree, supplyOf,
   wiringWarnings, extraPorts, outletBackup, batteryOf, routes, buyLen, fmtM, cableLen, linkColor, sampleWiring, trayHost } from './wiring.js';
 
 const $ = s => document.querySelector(s);
@@ -172,7 +172,7 @@ $('#wzoom').addEventListener('click', e => { const b = e.target.closest('button'
 
 // ---------- elevation ----------
 function renderSlots() {
-  const el = $('#slots'), occ = occupancy(build), rows = [], ww = wireWarnMap();
+  const el = $('#slots'), occ = occupancy(build), rows = [], ww = wireWarnMap(true);
   $('#unitsOut').textContent = build.units + 'U';
   for (let u = build.units; u >= 1; u--) {
     const r = build.units - u + 1;
@@ -196,11 +196,12 @@ function renderSlots() {
     return `<div class="offr${o.id === sel ? ' sel' : ''}" role="button" tabindex="0" data-id="${o.id}" style="--t:${K.tint}">${icon(K.icon)}<b>${esc(o.name || K.label)}</b><small>${esc(w)}${o.where === 'away' && num(o.dist) ? ' · ' + fmtM(num(o.dist)) : ''}</small>${ww.has(o.id) ? `<svg class="warn" viewBox="0 0 24 24" role="img" aria-label="${esc(ww.get(o.id).join('; '))}"><title>${esc(ww.get(o.id).join('\n'))}</title><path d="M12 3 2 21h20zM12 10v5M12 18h.01"/></svg>` : ''}</div>`;
   }).join('') || '<p class="note" style="margin:0;padding:2px 2px 6px">Wall outlet, UPS, modem, USB radios, cameras…</p>';
 }
-function wireWarnMap() { const m = new Map(); for (const w of wiringWarnings(build)) { if (!m.has(w.id)) m.set(w.id, []); m.get(w.id).push(w.s); } return m; }
+// Triangles in the rack list: real problems only. A device with no power cable yet is just a rack still being wired.
+function wireWarnMap(problemsOnly = false) { const m = new Map(); for (const w of wiringWarnings(build)) { if (problemsOnly && /no power cable|loose end/.test(w.s)) continue; if (!m.has(w.id)) m.set(w.id, []); m.get(w.id).push(w.s); } return m; }
 $('#offlist').addEventListener('click', e => { const r = e.target.closest('.offr'); if (r) select(r.dataset.id); });
 $('#offlist').addEventListener('keydown', e => { const r = e.target.closest('.offr'); if (r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); select(r.dataset.id); } });
 $('#addOff').addEventListener('click', e => {
-  showPop(e.currentTarget, Object.entries(OFF).map(([k, K]) => `<button data-k="${k}" style="--t:${K.tint}">${icon(K.icon, '')}${K.label}</button>`).join(''), d => {
+  showPop(e.currentTarget, OFF_GROUPS.map(([g, ks]) => `<h4 class="ph4">${g}</h4>` + ks.map(k => `<button data-k="${k}" style="--t:${OFF[k].tint}">${icon(OFF[k].icon, '')}${OFF[k].label}</button>`).join('')).join(''), d => {
     const o = newOff(d.k); change(() => build.off.push(o)); select(o.id);
   });
 });
@@ -593,7 +594,7 @@ function renderOff(o) {
   const ww = wireWarnMap().get(o.id) || [], supplies = ['outlet', 'ups', 'hub'].includes(o.kind) || num(o.outlets) || num(o.maxW);
   el.innerHTML = `
     <div class="ih" style="--t:${K.tint}">${icon(K.icon)}
-      <select data-o="kind" aria-label="Device type">${Object.entries(OFF).map(([k, x]) => `<option value="${k}"${k === o.kind ? ' selected' : ''}>${x.label}</option>`).join('')}</select>
+      <select data-o="kind" aria-label="Device type">${OFF_GROUPS.map(([g, ks]) => `<optgroup label="${g}">${ks.map(k => `<option value="${k}"${k === o.kind ? ' selected' : ''}>${OFF[k].label}</option>`).join('')}</optgroup>`).join('')}</select>
       <button class="ib" data-act="odup" title="Duplicate" aria-label="Duplicate"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg></button>
       <button class="ib" data-act="odel" title="Remove (Delete)" aria-label="Remove"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
       <button class="ib" data-act="close" title="Back to rack (Esc)" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
@@ -769,7 +770,7 @@ $('#insp').addEventListener('change', e => {
   }
   if (t.dataset.o) {
     const o = findOff(sel), k = t.dataset.o; if (!o) return;
-    if (k === 'kind') return change(() => { const f = newOff(t.value); Object.assign(o, { kind: t.value, w: f.w, h: f.h, d: f.d, where: f.where, outlets: o.outlets || f.outlets, maxW: o.maxW || f.maxW }); });
+    if (k === 'kind') return change(() => { const f = newOff(t.value); Object.assign(o, { kind: t.value, w: f.w, h: f.h, d: f.d, where: f.where, dist: f.dist, outlets: o.outlets || f.outlets, maxW: o.maxW || f.maxW, ports: o.ports || f.ports, watts: o.watts || f.watts, psu: o.psu || f.psu }); });
     return;
   }
   if (t.dataset.r) return renderSummary();

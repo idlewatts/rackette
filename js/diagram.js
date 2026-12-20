@@ -126,7 +126,8 @@ export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr'
   // stay next to each other in a rank and move as one block. A lane is never a group.
   const gk = new Map(), glabel = new Map();
   const OFFG = { camera: 'Cameras', radio: 'USB radios', drive: 'External drives', bridge: 'Bridges / hubs', hub: 'USB hubs',
-    device: 'Devices', modem: 'Modems', outlet: 'Outlets', ups: 'UPSes', router: 'Routers' };
+    device: 'Devices', modem: 'Modems', outlet: 'Outlets', ups: 'UPSes', router: 'Routers',
+    pc: 'Computers', laptop: 'Laptops', console: 'Game consoles', tv: 'TVs', streamer: 'Streaming boxes', nas: 'NAS', printer: 'Printers', speaker: 'Speakers' };
   for (const v of V.values()) {
     if (!v.real) { gk.set(v.id, v.id); continue; }
     const n = N.get(v.id); let k, lab;

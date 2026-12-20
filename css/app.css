@@ -177,7 +177,7 @@ table.bom{width:100%;border-collapse:collapse;font-size:13px}
 .tag.len{pointer-events:none;padding:0 7px;height:20px;font-size:11.5px;background:color-mix(in srgb,var(--pane) 80%,transparent);color:var(--mut)}
 
 /* popover, dialog, toast */
-.pop{position:fixed;z-index:30;min-width:210px;background:var(--pane);border:1px solid var(--line);border-radius:9px;box-shadow:0 10px 34px rgba(0,0,0,.35);padding:5px}
+.pop{position:fixed;z-index:30;max-height:calc(100vh - 16px);overflow:auto;min-width:210px;background:var(--pane);border:1px solid var(--line);border-radius:9px;box-shadow:0 10px 34px rgba(0,0,0,.35);padding:5px}
 .pop button{display:flex;width:100%;align-items:center;gap:9px;height:34px;padding:0 9px;border:0;background:none;border-radius:6px;cursor:pointer;text-align:left;font-size:13.5px}
 .pop button:hover,.pop button:focus-visible{background:var(--pane2)}
 .pop button svg{color:var(--t,var(--mut))}
@@ -275,3 +275,4 @@ dialog .row{justify-content:flex-end}
 .oc.used{background:var(--c);color:#fff}
 .oc.bat,.ok.bat{--c:#2e9e5b}.oc.srg,.ok.srg{--c:light-dark(#b07800,#e0a526)}
 .ok{display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--c);margin-right:6px;vertical-align:0}
+.pop .ph4:not(:first-child){margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}

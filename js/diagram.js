@@ -103,6 +103,7 @@ export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr'
   const box = new Map();
   for (const id of ids) {
     const n = N.get(id), bs = badges(n, F, T, N, BK);
+    for (const w of warn.get(id) || []) bs.push(['over', w.replace(n.name + ': ', '')]);
     const sub = n.kind === 'content' ? `in ${n.unit.name || 'unit'}` : n.kind === 'off' ? (OFF[n.ref.kind]?.label || 'Off rack') : '';
     const h = 26 + (sub ? 13 : 0) + bs.length * (LINE + 3) + 4;
     box.set(id, { n, bs, sub, h, w: NW });

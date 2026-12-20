@@ -148,19 +148,21 @@ export function supplyOf(n) {
   if (n.kind === 'item' && n.ref.type === 'network' && n.ref.opts.poe) return { poeW: num(n.ref.opts.poeW), poePorts: num(n.ref.opts.poePorts) };
   return {};
 }
-// UPS outlets: the first `battery` outlets run on battery (and surge), the rest are surge only. Blank = all on battery.
+// UPS outlets that run on battery (and surge); the rest are surge only. `battery` is a list of outlet numbers,
+// or (older builds) a count meaning outlets 1–N; blank means every outlet is on battery.
 export function batteryOf(n) {
   const ups = n && ((n.kind === 'off' && n.ref.kind === 'ups') || (n.kind === 'item' && n.ref.type === 'ups'));
   if (!ups) return null;
   const outlets = num(n.kind === 'off' ? n.ref.outlets : n.ref.opts.outlets), raw = n.kind === 'off' ? n.ref.battery : n.ref.opts.battery;
-  const battery = raw === '' || raw == null ? outlets : clamp(num(raw), 0, outlets);
-  return { outlets, battery, surge: outlets - battery };
+  const all = Array.from({ length: outlets }, (_, i) => i + 1);
+  const set = new Set(Array.isArray(raw) ? raw.filter(i => i >= 1 && i <= outlets) : raw === '' || raw == null ? all : all.slice(0, clamp(num(raw), 0, outlets)));
+  return { outlets, set, battery: set.size, surge: outlets - set.size };
 }
 // 'battery' or 'surge' for a port on a UPS ("Outlet 7"), else null.
 export function outletBackup(n, port) {
   const B = batteryOf(n), m = /^(?:Rear )?Outlet (\d+)$/.exec(port || '');
   if (!B || !m) return null;
-  return +m[1] <= B.battery ? 'battery' : 'surge';
+  return B.set.has(+m[1]) ? 'battery' : 'surge';
 }
 // For every device: 'battery' (stays on in an outage), 'surge' (a surge-only UPS outlet upstream: off in an outage),
 // 'unknown' (on a UPS, outlet not picked) or null (no UPS upstream).

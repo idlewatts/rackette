@@ -270,3 +270,8 @@ dialog .row{justify-content:flex-end}
 .wsvg .wgrp rect{fill:color-mix(in srgb,var(--mut) 7%,transparent);stroke:color-mix(in srgb,var(--mut) 40%,transparent);stroke-width:1;stroke-dasharray:4 3}
 .wsvg .wgrp rect.wgl{fill:var(--bg);stroke:none}
 .wsvg .wgrp text{fill:var(--mut);font-size:10.5px;font-weight:650;letter-spacing:.02em}
+.omap{display:flex;flex-wrap:wrap;gap:4px}
+.oc{width:28px;height:26px;padding:0;border-radius:5px;border:1.5px solid var(--c);background:color-mix(in srgb,var(--c) 10%,transparent);color:var(--c);font:650 12px/1 system-ui,sans-serif;font-variant-numeric:tabular-nums;cursor:pointer}
+.oc.used{background:var(--c);color:#fff}
+.oc.bat,.ok.bat{--c:#2e9e5b}.oc.srg,.ok.srg{--c:light-dark(#b07800,#e0a526)}
+.ok{display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--c);margin-right:6px;vertical-align:0}

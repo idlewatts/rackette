@@ -11,7 +11,7 @@ const fmtW = w => `${Math.round(w * 10) / 10} W`;
 
 // How a cable is drawn: colour, width, dash and an optional pill.
 export const BACKUP = { battery: ['Battery', '#2e9e5b'], surge: ['Surge only', '#c98a00'] };
-function edgeStyle(l, bk = null) {
+export function edgeStyle(l, bk = null) {
   let color = C[l.kind] || C.other, width = 2, dash = '', pill = '', pillColor = '';
   if (l.kind === 'power' && BACKUP[bk]) [pill, pillColor] = BACKUP[bk];
   if (l.kind === 'eth' && l.poe) { color = C.poe; width = 3.2; pill = 'PoE'; }
@@ -492,6 +492,7 @@ function panZoom(el) {
   const at = e => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   const rebase = () => { base = { v: { ...view(el) }, pts: new Map(ptrs) }; };
   el.addEventListener('pointerdown', e => {
+    if (el.classList.contains('tmode')) return; // tree view scrolls instead
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     ptrs.set(e.pointerId, at(e)); rebase(); if (ptrs.size === 1) moved = false;
   });
@@ -518,11 +519,12 @@ function panZoom(el) {
   // A drag isn't a click: don't select or clear the selection after panning.
   el.addEventListener('click', e => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
   el.addEventListener('wheel', e => {
+    if (el.classList.contains('tmode')) return;
     e.preventDefault();
     const [mx, my] = at(e), dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
     zoomAt(el, mx, my, Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0015)));
   }, { passive: false });
-  el.addEventListener('dblclick', e => { if (!e.target.closest('.wn')) zoomWiring(el, 'fit'); });
+  el.addEventListener('dblclick', e => { if (!el.classList.contains('tmode') && !e.target.closest('.wn')) zoomWiring(el, 'fit'); });
   new ResizeObserver(() => { if (!el._v) applyView(el); }).observe(el);
 }
 

@@ -3,6 +3,7 @@ import { TYPES, COLORS, FRAMES, DRIVES, U, newItem, newContent, newBuild, normal
   uLabel, rangeLabel, driveLayout, fanLayout, gridLayout, FAN_SIZES, driveFit, contentsLayout, canHold, parsePorts, stats, nameFromUrl, isUrl, uid, clamp, num } from './model.js';
 import * as store from './store.js';
 import { createView } from './scene.js';
+import { renderTrees } from './trees.js';
 import { renderWiring, renderLegend, zoomWiring, resetWiringView } from './diagram.js';
 import { VENT_STYLES } from './faces.js';
 import { parseModel, isModelFile, autoOrient, sizeOf, rotMatrix, toB64, fromB64, mkey } from './models.js';
@@ -14,7 +15,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const icon = (p, cls = 'ic') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${p}"/></svg>`;
 const money = n => (n ? n.toLocaleString(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }) : '');
 
-let builds = [], build = null, sel = null, view = 'angle', xray = false, labels = true, wires = 'all', openLink = null, mode = '3d', wfilter = 'all', wdir = (() => { try { return localStorage.getItem('rackette.wdir') === 'tb' ? 'tb' : 'lr'; } catch { return 'lr'; } })();
+let builds = [], build = null, sel = null, view = 'angle', xray = false, labels = true, wires = 'all', openLink = null, mode = '3d', wfilter = 'all', wlay = (() => { try { return localStorage.getItem('rackette.wlay') === 'graph' ? 'graph' : 'tree'; } catch { return 'tree'; } })(), wdir = (() => { try { return localStorage.getItem('rackette.wdir') === 'tb' ? 'tb' : 'lr'; } catch { return 'lr'; } })();
 const photos = new Map(); // image id -> HTMLImageElement
 const models = new Map(); // model id -> parsed { parts, tris, size } (null while loading or broken)
 const undo = [], redo = []; let typingKey = null;
@@ -139,7 +140,7 @@ const photoUrl = id => photos.get(id)?.src || '';
 // ---------- view ----------
 let scene;
 function renderScene() {
-  if (mode === 'wiring') renderWiring($('#wiring'), build, { sel, filter: wfilter, dir: wdir, onPick: id => select(id) });
+  if (mode === 'wiring') { const el = $('#wiring'); el.classList.toggle('tmode', wlay === 'tree'); if (wlay === 'tree') renderTrees(el, build, { sel, filter: wfilter, onPick: id => select(id) }); else renderWiring(el, build, { sel, filter: wfilter, dir: wdir, onPick: id => select(id) }); }
   else scene?.set({ build, sel, xray, labels, wires, photos, models, view });
   renderLegend($('#legend'), build, mode === 'wiring' ? { mode, filter: wfilter } : { mode, filter: wires });
 }
@@ -155,12 +156,20 @@ $('#mode').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.dataset.m === mode) return;
   mode = b.dataset.m; for (const x of $('#mode').children) x.classList.toggle('on', x === b);
   const w = mode === 'wiring';
-  $('#view').classList.toggle('wmode', w); $('#wiring').hidden = !w; $('#wfilter').hidden = !w; $('#wdir').hidden = !w; $('#wzoom').hidden = !w; resetWiringView($('#wiring'));
+  $('#view').classList.toggle('wmode', w); $('#wiring').hidden = !w; $('#wfilter').hidden = !w; $('#wlay').hidden = !w; $('#wdir').hidden = !w || wlay === 'tree'; $('#wzoom').hidden = !w || wlay === 'tree'; resetWiringView($('#wiring'));
   $('#view').setAttribute('aria-label', w ? 'Wiring diagram' : '3D rack view');
   if (!w) $('#wiring').innerHTML = '';
   renderScene();
 });
 for (const x of $('#wdir').children) x.classList.toggle('on', x.dataset.d === wdir);
+for (const x of $('#wlay').children) x.classList.toggle('on', x.dataset.l === wlay);
+$('#wlay').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  wlay = b.dataset.l; for (const x of $('#wlay').children) x.classList.toggle('on', x === b);
+  try { localStorage.setItem('rackette.wlay', wlay); } catch {}
+  $('#wdir').hidden = $('#wzoom').hidden = wlay === 'tree'; $('#wiring').innerHTML = '';
+  resetWiringView($('#wiring')); renderScene();
+});
 $('#wdir').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   wdir = b.dataset.d; for (const x of $('#wdir').children) x.classList.toggle('on', x === b);

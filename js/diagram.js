@@ -1,6 +1,6 @@
 // 2D wiring diagram: every wired device as a box, columns by depth along the cables (wall and modem on the
 // left), each column ordered by barycenter, cables drawn as bezier curves styled by kind.
-import { nodes, feeds, supplyOf, powerTree, wiringWarnings, owner, carries, isPower, plugOf, linkColor, KINDS, OFF, batteryOf, outletBackup, backupMap } from './wiring.js';
+import { nodes, feeds, supplyOf, powerTree, wiringWarnings, owner, carries, isPower, plugOf, linkColor, KINDS, OFF, batteryOf, outletBackup, backupMap, portsOf } from './wiring.js';
 import { num, TYPES } from './model.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -100,24 +100,83 @@ export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr'
   // Lay out along ranks. A cable that skips ranks gets a lane (a dummy vertex) in every rank it crosses, so it
   // never runs behind a box; lanes are ordered and spaced along with the boxes. Back edges are laid out reversed.
   const LR = dir !== 'tb', nrank = Math.max(...depth.values()) + 1;
+
+  // Zones: "To the rack" (off-rack devices that feed it, directly or through each other), "In the rack", and
+  // "Off the rack" (everything it feeds). They are bands across the flow, so where a cable crosses a band edge it
+  // enters or leaves the rack. Worked out from every cable, so a device keeps its zone in every filter.
+  const all = (build.links || []).filter(l => N.has(l.from) && N.has(l.to) && l.from !== l.to);
+  const inRack = id => N.get(id).kind !== 'off', upstream = new Set();
+  for (let grew = true; grew;) { grew = false; for (const l of all) if (!inRack(l.from) && !upstream.has(l.from) && (inRack(l.to) || upstream.has(l.to))) { upstream.add(l.from); grew = true; } }
+  const zoneOf = id => (inRack(id) ? 1 : upstream.has(id) ? 0 : 2);
+
+  // Port strips: switches, patch panels, PDUs, UPSes, routers and hubs show every port as a small pill on the box
+  // edge, filled when in use; a cable leaves from its own port. A used port sits on the side its cable takes (in:
+  // left/top, out: right/bottom); free ports stay with the others on their face.
+  const STRIP = { item: new Set(['network', 'patch', 'power', 'ups']), off: new Set(['router', 'modem', 'ups', 'outlet', 'hub']) };
+  const IN_PORT = /^(rear |front )?(wan|uplink|ac in|iec|dc|poe in)\b/i;
+  const sideOf = (l, id) => ((back.has(l.id) ? l.to : l.from) === id ? 'out' : 'in');
+  const short = lab => { const m = /^(?:Port|Outlet|USB-[AC]) (\d+)$/.exec(lab) || /^(SFP) (\d+)$/.exec(lab); return m ? (m[2] ? 'S' + m[2] : m[1]) : ''; };
+  const strips = new Map();
+  for (const id of ids) {
+    const n = N.get(id), ps = STRIP[n.kind]?.has(n.kind === 'item' ? n.ref.type : n.ref.kind) ? portsOf(n) : [];
+    if (!ps.length) continue;
+    const used = new Map(), loose = [];
+    for (const l of all) for (const end of ['from', 'to']) {
+      if (l[end] !== id) continue;
+      const lab = end === 'from' ? l.fp : l.tp, r = { l, side: sideOf(l, id), shown: links.includes(l) };
+      if (lab && ps.some(p => p.label === lab)) { if (!used.has(lab)) used.set(lab, []); used.get(lab).push(r); }
+      else if (r.shown) loose.push({ ...r, lab: lab || '' });
+    }
+    const faceSide = new Map();
+    for (const f of new Set(ps.map(p => p.face))) {
+      const rs = ps.filter(p => p.face === f).flatMap(p => used.get(p.label) || []), o = rs.filter(r => r.side === 'out').length;
+      faceSide.set(f, rs.length ? (o * 2 >= rs.length ? 'out' : 'in') : f === 'rear' ? 'in' : 'out');
+    }
+    const S = { in: [], out: [] };
+    for (const p of ps) {
+      const rs = used.get(p.label) || [], side = rs.length ? rs[0].side : IN_PORT.test(p.label) ? 'in' : faceSide.get(p.face);
+      S[side].push({ label: p.label, num: short(p.label), recs: rs, ups: outletBackup(n, p.label) });
+    }
+    for (const r of loose) S[r.side].push({ label: r.lab || 'Port not set', num: '?', recs: [r], loose: true });
+    strips.set(id, S);
+  }
   const box = new Map();
   for (const id of ids) {
     const n = N.get(id), bs = badges(n, F, T, N, BK);
     for (const w of warn.get(id) || []) bs.push(['over', w.replace(n.name + ': ', '')]);
-    const sub = n.kind === 'content' ? `in ${n.unit.name || 'unit'}` : n.kind === 'off' ? (OFF[n.ref.kind]?.label || 'Off rack') : '';
-    const h = 26 + (sub ? 13 : 0) + bs.length * (LINE + 3) + 4;
+    const sub = n.type + (n.sub ? ' • ' + n.sub : ''); // type • subtitle (location, purpose…)
+    const S = strips.get(id), most = S ? Math.max(S.in.length, S.out.length) : 0;
+    const h = Math.max(26 + (sub ? 13 : 0) + bs.length * (LINE + 3) + 4, LR && most ? most * 12 + 20 : 0);
     box.set(id, { n, bs, sub, h, w: NW });
   }
+  // Pill spots along each strip side (cross offset from the box's start), and how far from the box's middle a
+  // cable leaves, so ordering and placement line devices up under their own port.
+  const pofs = new Map();
+  for (const [id, S] of strips) {
+    const b = box.get(id), L = LR ? b.h : b.w;
+    for (const side of ['in', 'out']) {
+      const k = S[side].length, slot = Math.min(21, (L - 22) / Math.max(1, k)), pl = Math.max(3, Math.min(15, slot - 4)), st = (L - slot * k) / 2;
+      S[side].forEach((p, i) => { p.c = st + slot * i + slot / 2; p.pl = pl; });
+    }
+  }
   const V = new Map(), add = (id, rank, real) => { const v = { id, rank, real, ins: [], outs: [] }; v.cs = real ? (LR ? box.get(id).h : NW) : 0; v.ms = real ? (LR ? NW : box.get(id).h) : 0; V.set(id, v); return v; };
-  for (const id of topo) add(id, depth.get(id), true);
+  for (const id of topo) add(id, depth.get(id), true).z = zoneOf(id);
   const chains = new Map();
   for (const l of links) {
     const [a, b] = back.has(l.id) ? [l.to, l.from] : [l.from, l.to], ch = [a];
-    for (let r = V.get(a).rank + 1; r < V.get(b).rank; r++) ch.push(add(`~${l.id}~${r}`, r, false).id);
+    // A long cable's lanes run outside the rack when it enters or leaves it.
+    const za = zoneOf(a), zb = zoneOf(b), z = za === zb ? za : za === 1 ? zb : zb === 1 ? za : zb;
+    for (let r = V.get(a).rank + 1; r < V.get(b).rank; r++) { const d = add(`~${l.id}~${r}`, r, false); d.z = z; ch.push(d.id); }
     ch.push(b);
     for (let i = 1; i < ch.length; i++) { V.get(ch[i - 1]).outs.push(ch[i]); V.get(ch[i]).ins.push(ch[i - 1]); }
     chains.set(l.id, ch);
   }
+  for (const [id, S] of strips) for (const side of ['in', 'out']) for (const p of S[side]) for (const r of p.recs) {
+    const ch = r.shown && chains.get(r.l.id); if (!ch) continue;
+    const nb = ch[0] === id ? ch[1] : ch.at(-2), cs = LR ? box.get(id).h : NW;
+    pofs.set(id + '|' + nb, p.c - cs / 2);
+  }
+  const pof = (x, v) => pofs.get(x + '|' + v) || 0;
   const ranks = Array.from({ length: nrank }, () => []);
   for (const v of V.values()) ranks[v.rank].push(v);
   ranks[0].sort((a, b) => (a.real && isHead(b.id)) - (b.real && isHead(a.id)));
@@ -143,14 +202,14 @@ export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr'
     const gm = new Map();
     for (const v of list) { const k = gk.get(v.id), g = gm.get(k) || [0, 0]; g[0] += b.get(v); g[1]++; gm.set(k, g); }
     const m = v => { const g = gm.get(gk.get(v.id)); return g[0] / g[1]; };
-    list.sort((x, y) => m(x) - m(y) || (gk.get(x.id) < gk.get(y.id) ? -1 : gk.get(x.id) > gk.get(y.id) ? 1 : 0) || b.get(x) - b.get(y));
+    list.sort((x, y) => x.z - y.z || m(x) - m(y) || (gk.get(x.id) < gk.get(y.id) ? -1 : gk.get(x.id) > gk.get(y.id) ? 1 : 0) || b.get(x) - b.get(y));
   };
 
   // Order each rank by barycenter of its neighbours' positions, sweeping both ways; groups by their mean.
   const idx = new Map(), reindex = r => ranks[r].forEach((v, i) => idx.set(v.id, i));
   ranks.forEach((_, r) => reindex(r));
   groupSort(ranks[0], new Map(ranks[0].map(v => [v, idx.get(v.id) - (v.real && isHead(v.id) ? 1e3 : 0)]))); reindex(0);
-  const bary = (v, ns) => (ns.length ? ns.reduce((a, x) => a + idx.get(x), 0) / ns.length : idx.get(v.id));
+  const bary = (v, ns) => (ns.length ? ns.reduce((a, x) => a + idx.get(x) + (pof(x, v.id) / (LR ? box.get(x)?.h || 1 : NW)) * 0.9, 0) / ns.length : idx.get(v.id));
   for (let it = 0; it < 8; it++) {
     const down = it % 2 === 0;
     for (let k = 1; k < nrank; k++) {
@@ -176,6 +235,7 @@ export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr'
     for (let r = 0; r < nrank; r++) {
       let rs = runs(ranks[r]);
       for (let i = 0; i + 1 < rs.length; i++) {
+        if (rs[i][0].z !== rs[i + 1][0].z) continue; // zones keep their order
         if (r === 0 && (rs[i].some(v => v.real && isHead(v.id)) !== rs[i + 1].some(v => v.real && isHead(v.id)))) continue;
         const before = crossBetween(r - 1) + crossBetween(r);
         const sw = [...rs]; [sw[i], sw[i + 1]] = [sw[i + 1], sw[i]];
@@ -202,7 +262,7 @@ export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr'
   };
   const bgap = (a, b) => gap(a.vs.at(-1), b.vs[0]) + (a.grp ? FP : 0) + (b.grp ? FP + (LR ? 8 : 0) : 0);
   const cpos = new Map(), mid = v => cpos.get(v.id) + v.cs / 2;
-  const place = (list, want) => {
+  const placeOne = (list, want) => {
     const bl = blocksOf(list), n = bl.length, f = [], bk = [], res = [];
     const w = bl.map(B => B.vs.reduce((a, v, i) => a + want.get(v) - B.offs[i], 0) / B.vs.length);
     for (let i = 0; i < n; i++) f[i] = i ? Math.max(w[i], f[i - 1] + bl[i - 1].cs + bgap(bl[i - 1], bl[i])) : w[i];
@@ -210,17 +270,36 @@ export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr'
     for (let i = 0; i < n; i++) { const m = (f[i] + bk[i]) / 2; res[i] = i ? Math.max(m, res[i - 1] + bl[i - 1].cs + bgap(bl[i - 1], bl[i])) : m; }
     bl.forEach((B, i) => B.vs.forEach((v, j) => cpos.set(v.id, res[i] + B.offs[j])));
   };
+  const place = (list, want) => { for (const z of [0, 1, 2]) { const sub = list.filter(v => v.z === z); if (sub.length) placeOne(sub, want); } };
+  // Stack the zones as bands: each band moves as a whole so it starts BAND past the end of the one before.
+  const BAND = 44, bandExt = [];
+  const normBands = () => {
+    const ext = [0, 1, 2].map(() => [Infinity, -Infinity]);
+    for (const list of ranks) for (const z of [0, 1, 2]) for (const B of blocksOf(list.filter(v => v.z === z))) {
+      const a = B.vs[0], b = B.vs.at(-1), p = B.grp ? FP : 0;
+      ext[z][0] = Math.min(ext[z][0], cpos.get(a.id) - p - (B.grp && LR ? 8 : 0)); ext[z][1] = Math.max(ext[z][1], cpos.get(b.id) + b.cs + p);
+    }
+    let at = null;
+    for (const z of [0, 1, 2]) {
+      bandExt[z] = null; if (ext[z][0] === Infinity) continue;
+      const d = at === null ? 0 : at + BAND - ext[z][0];
+      for (const v of V.values()) if (v.z === z) cpos.set(v.id, cpos.get(v.id) + d);
+      bandExt[z] = [ext[z][0] + d, ext[z][1] + d]; at = bandExt[z][1];
+    }
+  };
   for (const list of ranks) place(list, new Map(list.map(v => [v, 0])));
+  normBands();
   for (let it = 0; it < 10; it++) {
     const down = it % 2 === 0;
     for (let k = 0; k < nrank; k++) {
       const list = ranks[down ? k : nrank - 1 - k];
       const want = new Map(list.map(v => {
         const ns = [...v.ins, ...v.outs].map(x => V.get(x));
-        return [v, ns.length ? ns.reduce((a, x) => a + mid(x), 0) / ns.length - v.cs / 2 : cpos.get(v.id)];
+        return [v, ns.length ? ns.reduce((a, x) => a + mid(x) + pof(x.id, v.id), 0) / ns.length - v.cs / 2 : cpos.get(v.id)];
       }));
       place(list, want);
     }
+    normBands();
   }
   // Straighten long cables: slide each lane toward its chain's average, within the room its neighbours leave.
   const inGrp = new Set();
@@ -231,17 +310,20 @@ export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr'
     const ends = [V.get(ch[0]), V.get(ch.at(-1))].map(mid);
     const t = (ds.reduce((a, v) => a + cpos.get(v.id), 0) + ends[0] + ends[1]) / (ds.length + 2);
     for (const v of ds) {
-      const list = ranks[v.rank], i = idx.get(v.id), a = list[i - 1], b = list[i + 1];
+      const list = ranks[v.rank], i = idx.get(v.id), a = list[i - 1]?.z === v.z ? list[i - 1] : null, b = list[i + 1]?.z === v.z ? list[i + 1] : null;
       const lo = a ? cpos.get(a.id) + a.cs + room(a, v) : -Infinity, hi = b ? cpos.get(b.id) - room(v, b) : Infinity;
       if (lo <= hi) cpos.set(v.id, Math.min(hi, Math.max(lo, t)));
     }
   }
+  normBands();
+  const bands = bandExt.map((e, z) => e && { z, c0: e[0] - 14, c1: e[1] + 14 }).filter(Boolean), banded = bands.length > 1;
   const frames = [];
   for (const list of ranks) for (const B of blocksOf(list)) if (B.grp && B.vs.every(v => v.real))
     frames.push({ key: B.key, vs: B.vs, c0: cpos.get(B.vs[0].id) - FP, c1: cpos.get(B.vs.at(-1).id) + B.vs.at(-1).cs + FP });
   let cmin = Infinity, cmax = -Infinity;
   for (const v of V.values()) { cmin = Math.min(cmin, cpos.get(v.id)); cmax = Math.max(cmax, cpos.get(v.id) + v.cs); }
   for (const f of frames) { cmin = Math.min(cmin, f.c0 - (LR ? 8 : 0)); cmax = Math.max(cmax, f.c1); }
+  if (banded) for (const b of bands) { cmin = Math.min(cmin, b.c0); cmax = Math.max(cmax, b.c1); }
 
   // Main-axis positions: each rank as thick as its biggest box.
   const thick = ranks.map(list => Math.max(0, ...list.map(v => v.ms))), rstart = [];
@@ -252,12 +334,13 @@ export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr'
   const GB = LR ? GX : 56, gapAfter = r => { const n = ranks[r].reduce((a, v) => a + v.outs.length, 0); return Math.max(pillGap.has(r) ? 110 : 0, Math.min(GB * 2.2, GB + Math.max(0, n - 3) * 6)); };
   thick.reduce((m, t, r) => { rstart[r] = m; return m + t + gapAfter(r); }, 0);
   const mainLen = rstart[nrank - 1] + thick[nrank - 1];
-  const P0 = LR ? PADX : PADT, Q0 = LR ? PADT : PADX;
+  const LBL = banded && LR ? 30 : 0; // room for the zone labels on the left
+  const P0 = LR ? PADX + LBL : PADT, Q0 = LR ? PADT : PADX;
   // (main, cross) -> [x, y]
   const xy = (m, c) => (LR ? [P0 + m, Q0 + c - cmin] : [Q0 + c - cmin, P0 + m]);
   const mstart = v => rstart[v.rank] + (thick[v.rank] - v.ms) / 2;
   for (const v of V.values()) if (v.real) { const b = box.get(v.id), [x, y] = xy(mstart(v), cpos.get(v.id)); b.x = x; b.y = y; }
-  const W = LR ? PADX * 2 + mainLen : PADX * 2 + (cmax - cmin), H = LR ? cmax - cmin : mainLen;
+  const W = LR ? PADX * 2 + LBL + mainLen : PADX * 2 + (cmax - cmin), H = LR ? cmax - cmin : mainLen;
 
   // Anchors: spread along a box's out side (right/bottom) and in side (left/top), ordered by where the cable goes.
   const anc = new Map(), mg = LR ? 10 : 16;
@@ -277,6 +360,19 @@ export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr'
     }
   }
 
+  // Cables on a port strip leave from their own pill.
+  for (const [id, S] of strips) {
+    const v = V.get(id); if (!v) continue;
+    for (const side of ['in', 'out']) for (const p of S[side]) for (const r of p.recs) if (r.shown && chains.has(r.l.id))
+      anc.set(r.l.id + side, [side === 'out' ? mstart(v) + v.ms + 6 : mstart(v) - 6, cpos.get(id) + p.c]);
+  }
+  // Zone bands, drawn under everything.
+  const ZN = ['To the rack', 'In the rack', 'Off the rack'];
+  const bandSvg = banded ? bands.map(b => {
+    const [x0, y0] = xy(-LBL - 12 + (LR ? 4 : 0) - (LR ? 0 : 30), b.c0), [x1, y1] = xy(mainLen + 12, b.c1);
+    const lx = LR ? x0 + 17 : x0 + 12, ly = LR ? (y0 + y1) / 2 : y0 + 18;
+    return `<g class="wband z${b.z}"><rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" rx="14"/><text x="${lx}" y="${ly}"${LR ? ` transform="rotate(-90 ${lx} ${ly})" text-anchor="middle"` : ''}>${ZN[b.z]}</text></g>`;
+  }).join('') : '';
   // Focus: the selected unit (and what sits behind it) plus everything one cable away.
   const focus = new Set(), hot = new Set();
   if (sel) {
@@ -337,12 +433,20 @@ export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr'
       inner += `<g class="wb ${k}" transform="translate(10 ${y})"><rect width="${pw}" height="${LINE}" rx="4"/><text x="7" y="11">${esc(s)}</text></g>`;
       y += LINE + 3;
     }
+    const S = strips.get(id);
+    if (S) for (const side of ['in', 'out']) for (const p of S[side]) {
+      const r = p.recs.find(x => x.shown) || p.recs[0], st = r && edgeStyle(r.l), t = 9;
+      const [px, py, pw, ph] = LR ? [side === 'in' ? -6 : b.w - 3, p.c - p.pl / 2, t, p.pl] : [p.c - p.pl / 2, side === 'in' ? -6 : b.h - 3, p.pl, t];
+      const who = p.recs.map(x => { const o = x.l.from === id ? x.l.to : x.l.from; return N.get(o).name; }).join(', ');
+      const ttl = `${p.label}${p.ups ? (p.ups === 'battery' ? ' · battery' : ' · surge only') : ''}: ${who || 'free'}`;
+      inner += `<g class="wport${r ? ' used' : ''}${r && !r.shown ? ' hid' : ''}${p.loose ? ' loose' : ''}${p.ups ? ' ' + p.ups : ''}"><title>${esc(ttl)}</title><rect x="${px}" y="${py}" width="${pw}" height="${ph}" rx="2.5"${r ? ` style="fill:${st.color}"` : ''}/>${!LR && p.pl >= 11 && p.num ? `<text x="${p.c}" y="${py + 7}">${p.num}</text>` : ''}</g>`;
+    }
     const title = [n.name, ...b.bs.map(x => x[1]), ...(ws || [])].join('\n');
     boxes.push(`<g class="${cls}" data-id="${esc(owner(n))}" transform="translate(${b.x} ${b.y})" role="button" tabindex="0"><title>${esc(title)}</title>${inner}</g>`);
   }
 
   el.innerHTML = `<svg class="wsvg" data-crossings="${crossings}" data-dir="${LR ? 'lr' : 'tb'}" role="img" aria-label="Wiring diagram">
-    <g class="wview">${fr.join('')}<g class="wedges">${edges.join('')}</g>${frl.join('')}${pills.join('')}${boxes.join('')}</g></svg>`;
+    <g class="wview">${bandSvg}${fr.join('')}<g class="wedges">${edges.join('')}</g>${frl.join('')}${pills.join('')}${boxes.join('')}</g></svg>`;
   el._size = [W, H + PADT + PADB];
   panZoom(el); applyView(el);
   const svg = el.firstElementChild;
@@ -442,6 +546,8 @@ export function renderLegend(el, build, { mode = '3d', filter = 'all' } = {}) {
     for (const k of ['battery', 'surge']) if (shown.some(l => l.kind === 'power' && outletBackup(N.get(l.from), l.fp) === k))
       row('ups-' + k, swatch(C.power), (k === 'battery' ? 'UPS battery outlet' : 'UPS surge-only outlet') + ' ' + pill(...BACKUP[k]));
     if (shown.some(l => l.planned)) row('planned', swatch('currentColor', 2, '7 5'), 'Planned (not bought yet)');
+    if (build.items.some(i => ['network', 'patch', 'power', 'ups'].includes(i.type)) || (build.off || []).some(o => ['router', 'modem', 'ups', 'outlet', 'hub'].includes(o.kind)))
+      row('ports', '<i class="lgport"><b class="u"></b><b></b><b></b></i>', 'Ports: filled = in use (cable colour), hollow = free');
   } else {
     if (filter === 'off') { el.hidden = true; return; }
     const shown = links.filter(l => (filter === 'power' ? isPower(l) : filter === 'data' ? l.kind !== 'power' : true));

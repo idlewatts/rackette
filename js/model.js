@@ -62,14 +62,14 @@ export const num = (v, d = 0) => { const n = parseFloat(v); return Number.isFini
 export function newItem(type, u = 1, h) {
   const T = TYPES[type] || TYPES.custom;
   return {
-    id: uid(), type, u, h: h || T.h, name: '', link: '', notes: '', price: '', watts: '',
+    id: uid(), type, u, h: h || T.h, name: '', sub: '', link: '', notes: '', price: '', watts: '',
     depth: T.depth, color: 'black', img: null, face: false, model: null,
     opts: structuredClone(T.opts), io: { front: T.front || '', back: '' }, contents: [],
   };
 }
 
 export function newContent(name = '') {
-  return { id: uid(), name, w: 110, h: 40, d: 110, color: 'graphite', img: null, model: null, link: '', price: '', watts: '', io: '' };
+  return { id: uid(), name, sub: '', w: 110, h: 40, d: 110, color: 'graphite', img: null, model: null, link: '', price: '', watts: '', io: '' };
 }
 
 export function newBuild(name = 'New rack', units = 8) {

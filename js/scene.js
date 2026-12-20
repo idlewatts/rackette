@@ -150,6 +150,7 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
         el.style.setProperty('--t', TYPES[it.type].tint);
         const a = document.createElement('b'); a.textContent = rangeLabel(b, it);
         el.append(a, ' ', it.name || TYPES[it.type].label);
+        if (it.sub) { const s = document.createElement('i'); s.textContent = ' • ' + it.sub; el.append(s); }
         el.onclick = () => onPick(it.id);
         labelLayer.append(el); tags.push({ el, p: new THREE.Vector3(OUTER + 6, cy, 4) });
       }
@@ -208,7 +209,7 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
         const el = document.createElement('button');
         el.className = 'tag off' + (o.id === state.sel ? ' on' : ''); el.type = 'button';
         el.style.setProperty('--t', K.tint);
-        el.textContent = (o.name || K.label) + (o.where === 'away' && num(o.dist) ? ` · ${fmtM(num(o.dist))} away` : '');
+        el.textContent = (o.name || K.label) + (o.sub ? ' • ' + o.sub : '') + (o.where === 'away' && num(o.dist) ? ` · ${fmtM(num(o.dist))} away` : '');
         el.onclick = () => onPick(o.id);
         labelLayer.append(el); tags.push({ el, abs: true, off: true, p: new THREE.Vector3(p.x, p.y + p.h / 2 + 12, p.z) });
       }

@@ -182,7 +182,7 @@ function renderSlots() {
   for (const it of build.items) {
     if (it.u + it.h - 1 > build.units) continue;
     const T = TYPES[it.type], top = build.units - (it.u + it.h - 1) + 1;
-    const sub = [rangeLabel(build, it), it.name ? T.label : '', it.type === 'storage' ? `${driveLayout(it).count} drives` : '', it.type === 'fan' ? `${fanLayout(it).count} × ${it.opts.size} mm` : '', it.contents.length && canHold(it.type) ? `${it.contents.length} behind` : ''].filter(Boolean).join(' · ');
+    const sub = [rangeLabel(build, it), (it.name ? T.label : '') + (it.sub ? (it.name ? ' • ' : '') + it.sub : ''), it.type === 'storage' ? `${driveLayout(it).count} drives` : '', it.type === 'fan' ? `${fanLayout(it).count} × ${it.opts.size} mm` : '', it.contents.length && canHold(it.type) ? `${it.contents.length} behind` : ''].filter(Boolean).join(' · ');
     const wl = [...itemWarnings(it), ...(ww.get(it.id) || []), ...it.contents.flatMap(c => ww.get(c.id) || [])];
     const warn = wl.length ? `<svg class="warn" viewBox="0 0 24 24" role="img" aria-label="${esc(wl.join('; '))}"><title>${esc(wl.join('\n'))}</title><path d="M12 3 2 21h20zM12 10v5M12 18h.01"/></svg>` : '';
     rows.push(`<div class="unit${it.id === sel ? ' sel' : ''}" role="button" tabindex="0" data-id="${it.id}" style="grid-row:${top}/span ${it.h};--t:${T.tint}">
@@ -193,7 +193,7 @@ function renderSlots() {
   el.innerHTML = rows.join('');
   $('#offlist').innerHTML = (build.off || []).map(o => {
     const K = OFF[o.kind] || OFF.device, w = WHERE.find(x => x[0] === o.where)?.[1] || '';
-    return `<div class="offr${o.id === sel ? ' sel' : ''}" role="button" tabindex="0" data-id="${o.id}" style="--t:${K.tint}">${icon(K.icon)}<b>${esc(o.name || K.label)}</b><small>${esc(w)}${o.where === 'away' && num(o.dist) ? ' · ' + fmtM(num(o.dist)) : ''}</small>${ww.has(o.id) ? `<svg class="warn" viewBox="0 0 24 24" role="img" aria-label="${esc(ww.get(o.id).join('; '))}"><title>${esc(ww.get(o.id).join('\n'))}</title><path d="M12 3 2 21h20zM12 10v5M12 18h.01"/></svg>` : ''}</div>`;
+    return `<div class="offr${o.id === sel ? ' sel' : ''}" role="button" tabindex="0" data-id="${o.id}" style="--t:${K.tint}">${icon(K.icon)}<b>${esc(o.name || K.label)}${o.sub ? `<i class="osub"> • ${esc(o.sub)}</i>` : ''}</b><small>${esc(w)}${o.where === 'away' && num(o.dist) ? ' · ' + fmtM(num(o.dist)) : ''}</small>${ww.has(o.id) ? `<svg class="warn" viewBox="0 0 24 24" role="img" aria-label="${esc(ww.get(o.id).join('; '))}"><title>${esc(ww.get(o.id).join('\n'))}</title><path d="M12 3 2 21h20zM12 10v5M12 18h.01"/></svg>` : ''}</div>`;
   }).join('') || '<p class="note" style="margin:0;padding:2px 2px 6px">Wall outlet, UPS, modem, USB radios, cameras…</p>';
 }
 // Triangles in the rack list: real problems only. A device with no power cable yet is just a rack still being wired.
@@ -349,6 +349,7 @@ function renderInsp() {
       <button class="ib" data-act="close" title="Back to rack (Esc)" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>
     ${field('Name', `<input type="text" id="f-name" data-k="name" value="${esc(it.name)}" placeholder="${esc(T.label)}">`, 'f-name')}
+    ${field('Subtitle', `<input type="text" id="f-sub" data-k="sub" value="${esc(it.sub || '')}" placeholder="Where or what for, e.g. Office, Media server">`, 'f-sub')}
     ${field('Item', `<textarea id="f-link" data-k="link" rows="2" placeholder="Paste a product link or description">${esc(it.link)}</textarea>`, 'f-link')}
     ${link ? `<div class="f"><span></span>${link}</div>` : ''}
     <div class="photo${it.img ? ' has' : ''}" data-drop="item" tabindex="0" role="button" aria-label="Photo of the real item">
@@ -504,6 +505,7 @@ function contentsSection(it) {
         <button class="ib" data-cact="up" aria-label="Move left" title="Move left"${i ? '' : ' disabled'}><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
         <button class="ib" data-cact="del" aria-label="Remove item" title="Remove"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
       <div class="dims"><label>Width mm<input type="number" data-c="w" value="${c.w}" min="5"></label><label>Height mm<input type="number" data-c="h" value="${c.h}" min="2"></label><label>Depth mm<input type="number" data-c="d" value="${c.d}" min="5"></label></div>
+      <input type="text" data-c="sub" value="${esc(c.sub || '')}" placeholder="Subtitle: where or what for" aria-label="Item subtitle" style="margin-bottom:6px">
       <input type="text" data-c="link" value="${esc(c.link)}" placeholder="Link or description" aria-label="Item link" style="margin-bottom:6px">
       <input type="text" data-c="io" value="${esc(c.io)}" placeholder="Ports, e.g. dc, rj45, 3x usba" aria-label="Item ports" style="margin-bottom:6px">
       <div class="bt">${swatches('c.color', c.color, COLORS)}<span class="sp"></span>
@@ -600,6 +602,7 @@ function renderOff(o) {
       <button class="ib" data-act="close" title="Back to rack (Esc)" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>
     ${field('Name', `<input type="text" id="o-name" data-o="name" value="${esc(o.name)}" placeholder="${esc(K.label)}">`, 'o-name')}
+    ${field('Subtitle', `<input type="text" id="o-sub" data-o="sub" value="${esc(o.sub || '')}" placeholder="Where or what for, e.g. Upstairs, Living room">`, 'o-sub')}
     ${field('Item', `<textarea data-o="link" rows="2" placeholder="Paste a product link or description" aria-label="Item">${esc(o.link)}</textarea>`)}
     ${link ? `<div class="f"><span></span>${link}</div>` : ''}
     <div class="sec"><h3>Where</h3>

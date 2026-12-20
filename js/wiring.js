@@ -68,7 +68,7 @@ export const WHERE = [['left', 'Left'], ['right', 'Right'], ['top', 'On top'], [
 
 export function newOff(kind = 'device') {
   const K = OFF[kind] || OFF.device;
-  return { id: uid(), kind, name: '', where: K.where, dist: K.dist ?? 0.3, w: K.w, h: K.h, d: K.d, color: 'black',
+  return { id: uid(), kind, name: '', sub: '', where: K.where, dist: K.dist ?? 0.3, w: K.w, h: K.h, d: K.d, color: 'black',
     ports: K.ports || '', outlets: K.outlets || '', maxW: K.maxW || '', battery: '', watts: K.watts ?? '', psu: K.psu || '', price: '', link: '', notes: '' };
 }
 // Fill in anything an older or imported build is missing.
@@ -102,10 +102,10 @@ export function nodes(b) {
   const m = new Map();
   for (const it of b.items) {
     const T = TYPES[it.type];
-    m.set(it.id, { id: it.id, kind: 'item', ref: it, unit: it, name: it.name || T.label, psu: it.psu || '', watts: num(it.watts), tint: T.tint, icon: T.icon });
-    if (canHold(it.type)) for (const c of it.contents) m.set(c.id, { id: c.id, kind: 'content', ref: c, unit: it, name: c.name || 'Item', psu: c.psu || '', watts: num(c.watts), tint: T.tint, icon: TYPES.compute.icon });
+    m.set(it.id, { id: it.id, kind: 'item', ref: it, unit: it, name: it.name || T.label, type: T.label, sub: it.sub || '', psu: it.psu || '', watts: num(it.watts), tint: T.tint, icon: T.icon });
+    if (canHold(it.type)) for (const c of it.contents) m.set(c.id, { id: c.id, kind: 'content', ref: c, unit: it, name: c.name || 'Item', type: `in ${it.name || T.label}`, sub: c.sub || '', psu: c.psu || '', watts: num(c.watts), tint: T.tint, icon: TYPES.compute.icon });
   }
-  for (const o of b.off || []) { const K = OFF[o.kind] || OFF.device; m.set(o.id, { id: o.id, kind: 'off', ref: o, name: o.name || K.label, psu: o.psu || '', watts: num(o.watts), tint: K.tint, icon: K.icon }); }
+  for (const o of b.off || []) { const K = OFF[o.kind] || OFF.device; m.set(o.id, { id: o.id, kind: 'off', ref: o, name: o.name || K.label, type: K.label, sub: o.sub || '', psu: o.psu || '', watts: num(o.watts), tint: K.tint, icon: K.icon }); }
   return m;
 }
 // The unit or off-rack device to select for a node.

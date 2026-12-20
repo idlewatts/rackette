@@ -276,3 +276,13 @@ dialog .row{justify-content:flex-end}
 .oc.bat,.ok.bat{--c:#2e9e5b}.oc.srg,.ok.srg{--c:light-dark(#b07800,#e0a526)}
 .ok{display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--c);margin-right:6px;vertical-align:0}
 .pop .ph4:not(:first-child){margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+.osub{font-style:normal;font-weight:400;color:var(--mut)}
+.tag i{font-style:normal;opacity:.7}
+.wband rect{fill:color-mix(in srgb,var(--mut) 4%,transparent);stroke:color-mix(in srgb,var(--mut) 22%,transparent);stroke-width:1}
+.wband.z1 rect{fill:color-mix(in srgb,var(--acc,#2f7fe0) 6%,transparent);stroke:color-mix(in srgb,var(--acc,#2f7fe0) 30%,transparent)}
+.wband text{fill:var(--mut);font:700 13px/1 system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase}
+.wport rect{fill:var(--pane);stroke:color-mix(in srgb,var(--mut) 70%,transparent);stroke-width:1}
+.wport.used rect{stroke:rgba(0,0,0,.18)}.wport.hid rect{opacity:.45}.wport.loose rect{stroke-dasharray:2 1.5}
+.wport.battery rect{stroke:#2e9e5b;stroke-width:1.5}.wport.surge rect{stroke:#c98a00;stroke-width:1.5}
+.wport text{fill:var(--mut);font:600 6.5px/1 system-ui,sans-serif;text-anchor:middle;pointer-events:none}.wport.used text{fill:#fff}
+.lgport{display:inline-flex;gap:2px;width:26px;justify-content:center}.lgport b{width:6px;height:9px;border-radius:2px;border:1px solid var(--mut)}.lgport b.u{background:#2f7fe0;border-color:#2f7fe0}

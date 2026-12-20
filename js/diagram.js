@@ -1,7 +1,7 @@
 // 2D wiring diagram: every wired device as a box, columns by depth along the cables (wall and modem on the
 // left), each column ordered by barycenter, cables drawn as bezier curves styled by kind.
 import { nodes, feeds, supplyOf, powerTree, wiringWarnings, owner, carries, isPower, plugOf, linkColor, KINDS, OFF } from './wiring.js';
-import { num } from './model.js';
+import { num, TYPES } from './model.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const NW = 184, GX = 72, GY = 14, PADX = 24, PADT = 60, PADB = 24, LINE = 15;
@@ -115,46 +115,84 @@ export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr'
   for (const v of V.values()) ranks[v.rank].push(v);
   ranks[0].sort((a, b) => (a.real && isHead(b.id)) - (b.real && isHead(a.id)));
 
-  // Order each rank by barycenter of its neighbours' positions, sweeping both ways.
+  // Groups: devices of the same kind and place (cameras, access points, USB radios) and items on the same shelf
+  // stay next to each other in a rank and move as one block. A lane is never a group.
+  const gk = new Map(), glabel = new Map();
+  const OFFG = { camera: 'Cameras', radio: 'USB radios', drive: 'External drives', bridge: 'Bridges / hubs', hub: 'USB hubs',
+    device: 'Devices', modem: 'Modems', outlet: 'Outlets', ups: 'UPSes', router: 'Routers' };
+  for (const v of V.values()) {
+    if (!v.real) { gk.set(v.id, v.id); continue; }
+    const n = N.get(v.id); let k, lab;
+    if (n.kind === 'off') {
+      const away = n.ref.where === 'away';
+      k = `off:${n.ref.kind}:${away ? 'away' : 'near'}`;
+      lab = n.ref.kind === 'router' && away ? 'Access points' : OFFG[n.ref.kind] || 'Devices';
+    } else if (n.kind === 'content') { k = 'in:' + n.unit.id; lab = n.unit.name || TYPES[n.unit.type]?.label || 'Shelf'; }
+    else { k = 'item:' + n.ref.type; lab = TYPES[n.ref.type]?.label || 'Units'; }
+    gk.set(v.id, k); glabel.set(k, lab);
+  }
+  const groupSort = (list, b) => {
+    const gm = new Map();
+    for (const v of list) { const k = gk.get(v.id), g = gm.get(k) || [0, 0]; g[0] += b.get(v); g[1]++; gm.set(k, g); }
+    const m = v => { const g = gm.get(gk.get(v.id)); return g[0] / g[1]; };
+    list.sort((x, y) => m(x) - m(y) || (gk.get(x.id) < gk.get(y.id) ? -1 : gk.get(x.id) > gk.get(y.id) ? 1 : 0) || b.get(x) - b.get(y));
+  };
+
+  // Order each rank by barycenter of its neighbours' positions, sweeping both ways; groups by their mean.
   const idx = new Map(), reindex = r => ranks[r].forEach((v, i) => idx.set(v.id, i));
   ranks.forEach((_, r) => reindex(r));
+  groupSort(ranks[0], new Map(ranks[0].map(v => [v, idx.get(v.id) - (v.real && isHead(v.id) ? 1e3 : 0)]))); reindex(0);
   const bary = (v, ns) => (ns.length ? ns.reduce((a, x) => a + idx.get(x), 0) / ns.length : idx.get(v.id));
   for (let it = 0; it < 8; it++) {
     const down = it % 2 === 0;
     for (let k = 1; k < nrank; k++) {
       const r = down ? k : nrank - 1 - k, b = new Map(ranks[r].map(v => [v, bary(v, down ? v.ins : v.outs)]));
-      ranks[r].sort((x, y) => b.get(x) - b.get(y));
+      groupSort(ranks[r], b);
       reindex(r);
     }
   }
 
-  // Cross-axis positions: pull each vertex toward its neighbours, keeping order and spacing.
+  // Cross-axis positions: pull each block toward its neighbours, keeping order and spacing.
+  const FP = 10, GIN = LR ? 10 : 12; // frame padding, gap inside a group
   const gap = (a, b) => (a.real && b.real ? GY + (LR ? 0 : 6) : a.real || b.real ? 14 : 9);
-  const cpos = new Map(), mid = v => cpos.get(v.id) + v.cs / 2;
-  for (const list of ranks) {
-    let c = 0; list.forEach((v, i) => { if (i) c += gap(list[i - 1], v); cpos.set(v.id, c); c += v.cs; });
-    const shift = c / 2; for (const v of list) cpos.set(v.id, cpos.get(v.id) - shift);
-  }
-  const place = (list, want) => {
-    const n = list.length, f = [], bk = [], res = [];
-    for (let i = 0; i < n; i++) f[i] = i ? Math.max(want[i], f[i - 1] + list[i - 1].cs + gap(list[i - 1], list[i])) : want[i];
-    for (let i = n - 1; i >= 0; i--) bk[i] = i < n - 1 ? Math.min(want[i], bk[i + 1] - list[i].cs - gap(list[i], list[i + 1])) : want[i];
-    for (let i = 0; i < n; i++) { const m = (f[i] + bk[i]) / 2; res[i] = i ? Math.max(m, res[i - 1] + list[i - 1].cs + gap(list[i - 1], list[i])) : m; }
-    list.forEach((v, i) => cpos.set(v.id, res[i]));
+  const blocksOf = list => {
+    const out = [];
+    for (const v of list) {
+      const last = out.at(-1);
+      if (last && v.real && last.key === gk.get(v.id)) { last.offs.push(last.cs + GIN); last.cs += GIN + v.cs; last.vs.push(v); }
+      else out.push({ key: gk.get(v.id), vs: [v], offs: [0], cs: v.cs });
+    }
+    for (const bl of out) bl.grp = bl.vs.length > 1;
+    return out;
   };
+  const bgap = (a, b) => gap(a.vs.at(-1), b.vs[0]) + (a.grp ? FP : 0) + (b.grp ? FP + (LR ? 8 : 0) : 0);
+  const cpos = new Map(), mid = v => cpos.get(v.id) + v.cs / 2;
+  const place = (list, want) => {
+    const bl = blocksOf(list), n = bl.length, f = [], bk = [], res = [];
+    const w = bl.map(B => B.vs.reduce((a, v, i) => a + want.get(v) - B.offs[i], 0) / B.vs.length);
+    for (let i = 0; i < n; i++) f[i] = i ? Math.max(w[i], f[i - 1] + bl[i - 1].cs + bgap(bl[i - 1], bl[i])) : w[i];
+    for (let i = n - 1; i >= 0; i--) bk[i] = i < n - 1 ? Math.min(w[i], bk[i + 1] - bl[i].cs - bgap(bl[i], bl[i + 1])) : w[i];
+    for (let i = 0; i < n; i++) { const m = (f[i] + bk[i]) / 2; res[i] = i ? Math.max(m, res[i - 1] + bl[i - 1].cs + bgap(bl[i - 1], bl[i])) : m; }
+    bl.forEach((B, i) => B.vs.forEach((v, j) => cpos.set(v.id, res[i] + B.offs[j])));
+  };
+  for (const list of ranks) place(list, new Map(list.map(v => [v, 0])));
   for (let it = 0; it < 10; it++) {
     const down = it % 2 === 0;
     for (let k = 0; k < nrank; k++) {
       const list = ranks[down ? k : nrank - 1 - k];
-      const want = list.map(v => {
+      const want = new Map(list.map(v => {
         const ns = [...v.ins, ...v.outs].map(x => V.get(x));
-        return ns.length ? ns.reduce((a, x) => a + mid(x), 0) / ns.length - v.cs / 2 : cpos.get(v.id);
-      });
+        return [v, ns.length ? ns.reduce((a, x) => a + mid(x), 0) / ns.length - v.cs / 2 : cpos.get(v.id)];
+      }));
       place(list, want);
     }
   }
+  const frames = [];
+  for (const list of ranks) for (const B of blocksOf(list)) if (B.grp && B.vs.every(v => v.real))
+    frames.push({ key: B.key, vs: B.vs, c0: cpos.get(B.vs[0].id) - FP, c1: cpos.get(B.vs.at(-1).id) + B.vs.at(-1).cs + FP });
   let cmin = Infinity, cmax = -Infinity;
   for (const v of V.values()) { cmin = Math.min(cmin, cpos.get(v.id)); cmax = Math.max(cmax, cpos.get(v.id) + v.cs); }
+  for (const f of frames) { cmin = Math.min(cmin, f.c0 - (LR ? 8 : 0)); cmax = Math.max(cmax, f.c1); }
 
   // Main-axis positions: each rank as thick as its biggest box.
   const thick = ranks.map(list => Math.max(0, ...list.map(v => v.ms))), rstart = [];
@@ -195,6 +233,14 @@ export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr'
   const dim = sel && focus.size;
 
   // Cables: out anchor, straight through each lane, in anchor; curves between ranks leave along the main axis.
+  const frl = [];
+  const fr = frames.map(f => {
+    const m0 = Math.min(...f.vs.map(mstart)) - FP, m1 = Math.max(...f.vs.map(v => mstart(v) + v.ms)) + FP;
+    const [x0, y0] = xy(m0, f.c0), [x1, y1] = xy(m1, f.c1), lab = `${glabel.get(f.key)} · ${f.vs.length}`;
+    const off = dim && !f.vs.some(v => focus.has(v.id));
+    frl.push(`<g class="wgrp${off ? ' dim' : ''}"><rect class="wgl" x="${x0 + 8}" y="${y0 - 8}" width="${lab.length * 6.1 + 12}" height="16" rx="5"/><text x="${x0 + 14}" y="${y0 + 3.5}">${esc(lab)}</text></g>`);
+    return `<g class="wgrp${off ? ' dim' : ''}"><rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" rx="10"/></g>`;
+  });
   const edges = [], pills = [];
   const curve = (a, b) => {
     const dm = Math.max(18, (b[0] - a[0]) / 2), [x1, y1] = xy(a[0], a[1]), [x2, y2] = xy(b[0], b[1]);
@@ -239,7 +285,7 @@ export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr'
   }
 
   el.innerHTML = `<svg class="wsvg" data-dir="${LR ? 'lr' : 'tb'}" role="img" aria-label="Wiring diagram">
-    <g class="wview"><g class="wedges">${edges.join('')}</g>${pills.join('')}${boxes.join('')}</g></svg>`;
+    <g class="wview">${fr.join('')}<g class="wedges">${edges.join('')}</g>${frl.join('')}${pills.join('')}${boxes.join('')}</g></svg>`;
   el._size = [W, H + PADT + PADB];
   panZoom(el); applyView(el);
   const svg = el.firstElementChild;

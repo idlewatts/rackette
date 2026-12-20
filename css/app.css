@@ -267,3 +267,6 @@ dialog .row{justify-content:flex-end}
 .wzoom button{min-width:30px;height:28px;padding:0 8px;border:0;border-radius:6px;background:none;color:var(--mut);cursor:pointer;font-size:15px;font-weight:600}
 .wzoom button[data-z=fit]{font-size:12.5px}
 .wzoom button:hover{background:var(--pane2);color:var(--ink)}
+.wsvg .wgrp rect{fill:color-mix(in srgb,var(--mut) 7%,transparent);stroke:color-mix(in srgb,var(--mut) 40%,transparent);stroke-width:1;stroke-dasharray:4 3}
+.wsvg .wgrp rect.wgl{fill:var(--bg);stroke:none}
+.wsvg .wgrp text{fill:var(--mut);font-size:10.5px;font-weight:650;letter-spacing:.02em}

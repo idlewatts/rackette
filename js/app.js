@@ -1020,8 +1020,13 @@ async function gcImages() {
 $('#shareBtn').addEventListener('click', async () => {
   const b = structuredClone(build);
   delete b.id; for (const i of b.items) { i.img = null; i.face = false; i.model = null; for (const c of i.contents) { c.img = null; c.model = null; } }
-  let url = '';
-  try { url = location.href.split('#')[0] + '#r=' + (await store.encode(b)); } catch { }
+  let url = '', base = location.href.split('#')[0];
+  try {
+    const code = await store.encode(b); url = base + '#r=' + code;
+    // Short link when the server keeps a copy (#s=<id>); otherwise the long link carries the whole rack.
+    const r = await fetch('api/s', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: code, signal: AbortSignal.timeout(4000) });
+    if (r.ok) { const { id } = await r.json(); if (/^[\w-]{10}$/.test(id)) url = base + '#s=' + id; }
+  } catch { }
   const hasPhotos = build.items.some(i => i.img || i.model || i.contents.some(c => c.img || c.model));
   dialog('Share this rack', `
     <p>Anyone with the link opens a copy of this rack.${hasPhotos ? ' Photos and 3D models stay out of links; use Export file to send them too.' : ''}</p>
@@ -1031,9 +1036,11 @@ $('#shareBtn').addEventListener('click', async () => {
   setTimeout(() => $('#shareUrl')?.select(), 50);
 });
 async function fromHash() {
-  const m = location.hash.match(/^#r=([\w-]+)/); if (!m) return false;
+  const m = location.hash.match(/^#([rs])=([\w-]+)/); if (!m) return false;
   try {
-    const b = normalize(await store.decode(m[1])); b.id = uid();
+    let code = m[2];
+    if (m[1] === 's') { const r = await fetch('api/s/' + code); if (!r.ok) throw 0; code = (await r.text()).trim(); }
+    const b = normalize(await store.decode(code)); b.id = uid();
     await store.putBuild(b); history.replaceState(null, '', location.pathname + location.search);
     await openBuild(b); toast(`Opened shared rack “${b.name}”`); return true;
   } catch { toast("That share link didn't open"); return false; }

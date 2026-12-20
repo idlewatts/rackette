@@ -220,6 +220,7 @@ dialog .row{justify-content:flex-end}
 /* wiring diagram */
 .vtop{position:absolute;top:8px;right:10px;display:flex;gap:6px;z-index:3;padding:3px;border-radius:9px;background:color-mix(in srgb,var(--pane) 90%,transparent);border:1px solid var(--line)}
 .vtop .seg[hidden]{display:none}
+#wdir button{display:grid;place-items:center;width:30px;padding:0}#wdir svg{width:16px;height:16px}
 .view.wmode canvas,.view.wmode .tags,.view.wmode .vbar,.view.wmode .hint,.view.wmode .flag{display:none!important}
 .wiring{position:absolute;inset:0;overflow:auto;background:var(--bg)}
 .wiring[hidden]{display:none}

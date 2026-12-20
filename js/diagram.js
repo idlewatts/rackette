@@ -49,7 +49,7 @@ function badges(n, F, T, N) {
   return out;
 }
 
-export function renderWiring(el, build, { sel = null, filter = 'all', onPick = () => {} } = {}) {
+export function renderWiring(el, build, { sel = null, filter = 'all', dir = 'lr', onPick = () => {} } = {}) {
   const N = nodes(build), F = feeds(build), T = powerTree(build);
   const warn = new Map();
   for (const w of wiringWarnings(build)) if (w.id) { if (!warn.has(w.id)) warn.set(w.id, []); warn.get(w.id).push(w.s); }
@@ -91,27 +91,9 @@ export function renderWiring(el, build, { sel = null, filter = 'all', onPick = (
     const next = out.get(id).filter(l => !back.has(l.id)).map(l => depth.get(l.to));
     if (next.length) depth.set(id, Math.max(0, Math.min(...next) - 1));
   }
-  const ncol = Math.max(...depth.values()) + 1, cols = Array.from({ length: ncol }, () => []);
-  for (const id of topo) cols[depth.get(id)].push(id);
-  cols[0].sort((a, b) => isHead(b) - isHead(a));
-
-  // Barycenter sweeps: order each column by the average position of its neighbours.
-  const pos = new Map(), setPos = () => cols.forEach(c => c.forEach((id, i) => pos.set(id, i)));
-  setPos();
-  const bary = (id, side) => {
-    const ns = side === 'in' ? inc.get(id).map(l => l.from) : out.get(id).map(l => l.to);
-    return ns.length ? ns.reduce((a, x) => a + pos.get(x), 0) / ns.length : pos.get(id);
-  };
-  for (let it = 0; it < 6; it++) {
-    const down = it % 2 === 0, seq = down ? cols.map((_, i) => i).slice(1) : cols.map((_, i) => i).reverse().slice(1);
-    for (const c of seq) {
-      const b = new Map(cols[c].map(id => [id, bary(id, down ? 'in' : 'out')]));
-      cols[c].sort((x, y) => b.get(x) - b.get(y) || (isHead(y) - isHead(x)));
-      cols[c].forEach((id, i) => pos.set(id, i));
-    }
-  }
-
-  // Boxes: name, subtitle, badges. Height grows with badge rows.
+  // Lay out along ranks. A cable that skips ranks gets a lane (a dummy vertex) in every rank it crosses, so it
+  // never runs behind a box; lanes are ordered and spaced along with the boxes. Back edges are laid out reversed.
+  const LR = dir !== 'tb', nrank = Math.max(...depth.values()) + 1;
   const box = new Map();
   for (const id of ids) {
     const n = N.get(id), bs = badges(n, F, T, N);
@@ -119,22 +101,87 @@ export function renderWiring(el, build, { sel = null, filter = 'all', onPick = (
     const h = 26 + (sub ? 13 : 0) + bs.length * (LINE + 3) + 4;
     box.set(id, { n, bs, sub, h, w: NW });
   }
-  const colH = cols.map(c => c.reduce((a, id) => a + box.get(id).h, 0) + GY * Math.max(0, c.length - 1));
-  const H = Math.max(...colH), W = PADX * 2 + ncol * NW + (ncol - 1) * GX;
-  cols.forEach((c, ci) => {
-    let y = PADT + (H - colH[ci]) / 2;
-    for (const id of c) { const b = box.get(id); b.x = PADX + ci * (NW + GX); b.y = y; y += b.h + GY; }
-  });
+  const V = new Map(), add = (id, rank, real) => { const v = { id, rank, real, ins: [], outs: [] }; v.cs = real ? (LR ? box.get(id).h : NW) : 0; v.ms = real ? (LR ? NW : box.get(id).h) : 0; V.set(id, v); return v; };
+  for (const id of topo) add(id, depth.get(id), true);
+  const chains = new Map();
+  for (const l of links) {
+    const [a, b] = back.has(l.id) ? [l.to, l.from] : [l.from, l.to], ch = [a];
+    for (let r = V.get(a).rank + 1; r < V.get(b).rank; r++) ch.push(add(`~${l.id}~${r}`, r, false).id);
+    ch.push(b);
+    for (let i = 1; i < ch.length; i++) { V.get(ch[i - 1]).outs.push(ch[i]); V.get(ch[i]).ins.push(ch[i - 1]); }
+    chains.set(l.id, ch);
+  }
+  const ranks = Array.from({ length: nrank }, () => []);
+  for (const v of V.values()) ranks[v.rank].push(v);
+  ranks[0].sort((a, b) => (a.real && isHead(b.id)) - (b.real && isHead(a.id)));
 
-  // Anchors: spread along each box's right (out) and left (in) edge, ordered by the far end's height.
-  const anc = new Map();
-  for (const id of ids) {
-    const b = box.get(id);
-    for (const [side, ls, far] of [['out', out.get(id), l => l.to], ['in', inc.get(id), l => l.from]]) {
-      const sorted = [...ls].sort((p, q) => { const a = box.get(far(p)), z = box.get(far(q)); return a.y + a.h / 2 - (z.y + z.h / 2); });
-      sorted.forEach((l, i) => {
-        const y = b.y + 10 + ((b.h - 20) * (i + 1)) / (sorted.length + 1);
-        anc.set(l.id + side, [side === 'out' ? b.x + b.w : b.x, y]);
+  // Order each rank by barycenter of its neighbours' positions, sweeping both ways.
+  const idx = new Map(), reindex = r => ranks[r].forEach((v, i) => idx.set(v.id, i));
+  ranks.forEach((_, r) => reindex(r));
+  const bary = (v, ns) => (ns.length ? ns.reduce((a, x) => a + idx.get(x), 0) / ns.length : idx.get(v.id));
+  for (let it = 0; it < 8; it++) {
+    const down = it % 2 === 0;
+    for (let k = 1; k < nrank; k++) {
+      const r = down ? k : nrank - 1 - k, b = new Map(ranks[r].map(v => [v, bary(v, down ? v.ins : v.outs)]));
+      ranks[r].sort((x, y) => b.get(x) - b.get(y));
+      reindex(r);
+    }
+  }
+
+  // Cross-axis positions: pull each vertex toward its neighbours, keeping order and spacing.
+  const gap = (a, b) => (a.real && b.real ? GY + (LR ? 0 : 6) : a.real || b.real ? 14 : 9);
+  const cpos = new Map(), mid = v => cpos.get(v.id) + v.cs / 2;
+  for (const list of ranks) {
+    let c = 0; list.forEach((v, i) => { if (i) c += gap(list[i - 1], v); cpos.set(v.id, c); c += v.cs; });
+    const shift = c / 2; for (const v of list) cpos.set(v.id, cpos.get(v.id) - shift);
+  }
+  const place = (list, want) => {
+    const n = list.length, f = [], bk = [], res = [];
+    for (let i = 0; i < n; i++) f[i] = i ? Math.max(want[i], f[i - 1] + list[i - 1].cs + gap(list[i - 1], list[i])) : want[i];
+    for (let i = n - 1; i >= 0; i--) bk[i] = i < n - 1 ? Math.min(want[i], bk[i + 1] - list[i].cs - gap(list[i], list[i + 1])) : want[i];
+    for (let i = 0; i < n; i++) { const m = (f[i] + bk[i]) / 2; res[i] = i ? Math.max(m, res[i - 1] + list[i - 1].cs + gap(list[i - 1], list[i])) : m; }
+    list.forEach((v, i) => cpos.set(v.id, res[i]));
+  };
+  for (let it = 0; it < 10; it++) {
+    const down = it % 2 === 0;
+    for (let k = 0; k < nrank; k++) {
+      const list = ranks[down ? k : nrank - 1 - k];
+      const want = list.map(v => {
+        const ns = [...v.ins, ...v.outs].map(x => V.get(x));
+        return ns.length ? ns.reduce((a, x) => a + mid(x), 0) / ns.length - v.cs / 2 : cpos.get(v.id);
+      });
+      place(list, want);
+    }
+  }
+  let cmin = Infinity, cmax = -Infinity;
+  for (const v of V.values()) { cmin = Math.min(cmin, cpos.get(v.id)); cmax = Math.max(cmax, cpos.get(v.id) + v.cs); }
+
+  // Main-axis positions: each rank as thick as its biggest box.
+  const thick = ranks.map(list => Math.max(0, ...list.map(v => v.ms))), rstart = [];
+  const GM = LR ? GX : 64;
+  thick.reduce((m, t, r) => { rstart[r] = m; return m + t + GM; }, 0);
+  const mainLen = rstart[nrank - 1] + thick[nrank - 1];
+  const P0 = LR ? PADX : PADT, Q0 = LR ? PADT : PADX;
+  // (main, cross) -> [x, y]
+  const xy = (m, c) => (LR ? [P0 + m, Q0 + c - cmin] : [Q0 + c - cmin, P0 + m]);
+  const mstart = v => rstart[v.rank] + (thick[v.rank] - v.ms) / 2;
+  for (const v of V.values()) if (v.real) { const b = box.get(v.id), [x, y] = xy(mstart(v), cpos.get(v.id)); b.x = x; b.y = y; }
+  const W = LR ? PADX * 2 + mainLen : PADX * 2 + (cmax - cmin), H = LR ? cmax - cmin : mainLen;
+
+  // Anchors: spread along a box's out side (right/bottom) and in side (left/top), ordered by where the cable goes.
+  const anc = new Map(), mg = LR ? 10 : 16;
+  for (const v of V.values()) if (v.real) {
+    for (const side of ['out', 'in']) {
+      const ends = [];
+      for (const [lid, ch] of chains) {
+        const i = ch.indexOf(v.id); if (i < 0) continue;
+        if (side === 'out' && i === 0) ends.push([lid, ch[1]]);
+        if (side === 'in' && i === ch.length - 1) ends.push([lid, ch[ch.length - 2]]);
+      }
+      ends.sort((p, q) => mid(V.get(p[1])) - mid(V.get(q[1])));
+      ends.forEach(([lid], i) => {
+        const c = cpos.get(v.id) + mg + ((v.cs - 2 * mg) * (i + 1)) / (ends.length + 1);
+        anc.set(lid + side, [side === 'out' ? mstart(v) + v.ms : mstart(v), c]);
       });
     }
   }
@@ -147,17 +194,28 @@ export function renderWiring(el, build, { sel = null, filter = 'all', onPick = (
   }
   const dim = sel && focus.size;
 
+  // Cables: out anchor, straight through each lane, in anchor; curves between ranks leave along the main axis.
   const edges = [], pills = [];
+  const curve = (a, b) => {
+    const dm = Math.max(18, (b[0] - a[0]) / 2), [x1, y1] = xy(a[0], a[1]), [x2, y2] = xy(b[0], b[1]);
+    const [c1, c2] = LR ? [[x1 + dm, y1], [x2 - dm, y2]] : [[x1, y1 + dm], [x2, y2 - dm]];
+    return { s: `C${c1[0]} ${c1[1]} ${c2[0]} ${c2[1]} ${x2} ${y2}`, m: [(x1 + 3 * c1[0] + 3 * c2[0] + x2) / 8, (y1 + 3 * c1[1] + 3 * c2[1] + y2) / 8] };
+  };
   for (const l of links) {
-    const [x1, y1] = anc.get(l.id + 'out'), [x2, y2] = anc.get(l.id + 'in'), st = edgeStyle(l);
-    const dx = Math.max(46, Math.abs(x2 - x1) / 2), c1 = x1 + dx, c2 = x2 - dx;
-    const d = `M${x1} ${y1}C${c1} ${y1} ${c2} ${y2} ${x2} ${y2}`;
+    const ch = chains.get(l.id), st = edgeStyle(l), pts = [anc.get(l.id + 'out')];
+    for (const id of ch.slice(1, -1)) { const v = V.get(id), c = cpos.get(id); pts.push([rstart[v.rank], c], [rstart[v.rank] + thick[v.rank], c]); }
+    pts.push(anc.get(l.id + 'in'));
+    const [sx, sy] = xy(...pts[0]); let d = `M${sx} ${sy}`, pm = null;
+    for (let i = 1; i < pts.length; i++) {
+      if (i % 2 === 0) { const [x, y] = xy(...pts[i]); d += `L${x} ${y}`; continue; } // through a lane
+      const cv = curve(pts[i - 1], pts[i]); d += cv.s; pm = cv.m; // across a gap; the pill sits on the last one
+    }
     const tip = `${N.get(l.from).name}${l.fp ? ' · ' + l.fp : ''} → ${N.get(l.to).name}${l.tp ? ' · ' + l.tp : ''}${l.planned ? ' (planned)' : ''}`;
     const cls = `we${dim ? (hot.has(l.id) ? ' hot' : ' dim') : ''}`;
     edges.push(`<path class="${cls}" d="${d}" stroke="${st.color}" stroke-width="${st.width}"${st.dash ? ` stroke-dasharray="${st.dash}"` : ''}><title>${esc(tip)}</title></path>`);
-    if (st.pill) {
-      const mx = (x1 + 3 * c1 + 3 * c2 + x2) / 8, my = (y1 + 3 * y1 + 3 * y2 + y2) / 8, pw = st.pill.length * 6.2 + 12;
-      pills.push(`<g class="wpill${dim && !hot.has(l.id) ? ' dim' : ''}" transform="translate(${mx - pw / 2} ${my - 8})"><rect width="${pw}" height="16" rx="8" fill="${st.color}"/><text x="${pw / 2}" y="11.5">${st.pill}</text></g>`);
+    if (st.pill && pm) {
+      const pw = st.pill.length * 6.2 + 12;
+      pills.push(`<g class="wpill${dim && !hot.has(l.id) ? ' dim' : ''}" transform="translate(${pm[0] - pw / 2} ${pm[1] - 8})"><rect width="${pw}" height="16" rx="8" fill="${st.color}"/><text x="${pw / 2}" y="11.5">${st.pill}</text></g>`);
     }
   }
 
@@ -180,7 +238,7 @@ export function renderWiring(el, build, { sel = null, filter = 'all', onPick = (
     boxes.push(`<g class="${cls}" data-id="${esc(owner(n))}" transform="translate(${b.x} ${b.y})" role="button" tabindex="0"><title>${esc(title)}</title>${inner}</g>`);
   }
 
-  el.innerHTML = `<svg class="wsvg" style="width:100%;max-width:${W}px;min-width:${Math.round(W * 0.9)}px" viewBox="0 0 ${W} ${H + PADT + PADB}" role="img" aria-label="Wiring diagram">
+  el.innerHTML = `<svg class="wsvg" style="width:100%;max-width:${W}px;min-width:${Math.round(W * 0.9)}px" viewBox="0 0 ${W} ${H + PADT + PADB}" data-dir="${LR ? 'lr' : 'tb'}" role="img" aria-label="Wiring diagram">
     <g class="wedges">${edges.join('')}</g>${pills.join('')}${boxes.join('')}</svg>`;
   const svg = el.firstElementChild;
   // Trim names and subtitles that would run past their box (measured, so it holds for any font).

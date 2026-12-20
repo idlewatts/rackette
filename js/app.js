@@ -14,7 +14,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const icon = (p, cls = 'ic') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${p}"/></svg>`;
 const money = n => (n ? n.toLocaleString(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }) : '');
 
-let builds = [], build = null, sel = null, view = 'angle', xray = false, labels = true, wires = 'all', openLink = null, mode = '3d', wfilter = 'all';
+let builds = [], build = null, sel = null, view = 'angle', xray = false, labels = true, wires = 'all', openLink = null, mode = '3d', wfilter = 'all', wdir = (() => { try { return localStorage.getItem('rackette.wdir') === 'tb' ? 'tb' : 'lr'; } catch { return 'lr'; } })();
 const photos = new Map(); // image id -> HTMLImageElement
 const models = new Map(); // model id -> parsed { parts, tris, size } (null while loading or broken)
 const undo = [], redo = []; let typingKey = null;
@@ -139,7 +139,7 @@ const photoUrl = id => photos.get(id)?.src || '';
 // ---------- view ----------
 let scene;
 function renderScene() {
-  if (mode === 'wiring') renderWiring($('#wiring'), build, { sel, filter: wfilter, onPick: id => select(id) });
+  if (mode === 'wiring') renderWiring($('#wiring'), build, { sel, filter: wfilter, dir: wdir, onPick: id => select(id) });
   else scene?.set({ build, sel, xray, labels, wires, photos, models, view });
 }
 // 3D | Wiring: the wiring panel covers the view; the 3D scene catches up when it comes back.
@@ -147,10 +147,17 @@ $('#mode').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.dataset.m === mode) return;
   mode = b.dataset.m; for (const x of $('#mode').children) x.classList.toggle('on', x === b);
   const w = mode === 'wiring';
-  $('#view').classList.toggle('wmode', w); $('#wiring').hidden = !w; $('#wfilter').hidden = !w;
+  $('#view').classList.toggle('wmode', w); $('#wiring').hidden = !w; $('#wfilter').hidden = !w; $('#wdir').hidden = !w;
   $('#view').setAttribute('aria-label', w ? 'Wiring diagram' : '3D rack view');
   if (!w) $('#wiring').innerHTML = '';
   renderScene();
+});
+for (const x of $('#wdir').children) x.classList.toggle('on', x.dataset.d === wdir);
+$('#wdir').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  wdir = b.dataset.d; for (const x of $('#wdir').children) x.classList.toggle('on', x === b);
+  try { localStorage.setItem('rackette.wdir', wdir); } catch {}
+  $('#wiring').scrollTo(0, 0); renderScene();
 });
 $('#wfilter').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; wfilter = b.dataset.f; for (const x of $('#wfilter').children) x.classList.toggle('on', x === b); renderScene(); });
 

@@ -142,9 +142,11 @@ export function renderTrees(el, build, { sel = null, filter = 'all', onPick = ()
   const P = new Map([...A.ids].map(id => [id, A.parentOf(id)]));
   const kids = new Map();
   for (const [id, l] of P) if (l && A.ids.has(l.from)) (kids.get(l.from) || kids.set(l.from, []).get(l.from)).push(l);
-  // Port order, except the internet's way in (a modem or ONT) comes first, so the tree starts where the network does.
+  // Port order, except the internet's way in (a modem or ONT) comes first, then network gear (anything that feeds
+  // Ethernet to others: gateway, switches), so the network sits together near the top and its data lanes stay short.
   const inet = id => { const n = A.N.get(id); return n.kind === 'off' && n.ref.kind === 'modem' ? 1 : 0; };
-  for (const [p, ls] of kids) ls.sort((a, b) => inet(b.to) - inet(a.to) || A.portIdx(p, a.fp) - A.portIdx(p, b.fp));
+  const net = id => ((A.out.get(id) || []).some(l => l.kind === 'eth') ? 1 : 0);
+  for (const [p, ls] of kids) ls.sort((a, b) => inet(b.to) - inet(a.to) || net(b.to) - net(a.to) || A.portIdx(p, a.fp) - A.portIdx(p, b.fp));
   const seen = new Set(), order = [];
   const hasData = id => [...(A.inc.get(id) || []), ...(A.out.get(id) || [])].some(l => l.kind !== 'power');
   const hasPower = id => [...(A.inc.get(id) || []), ...(A.out.get(id) || [])].some(carries);

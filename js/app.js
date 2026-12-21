@@ -15,7 +15,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const icon = (p, cls = 'ic') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${p}"/></svg>`;
 const money = n => (n ? n.toLocaleString(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }) : '');
 
-let builds = [], build = null, sel = null, view = 'angle', xray = false, labels = true, wires = 'all', openLink = null, mode = '3d', wfilter = 'all';
+let builds = [], build = null, sel = null, view = 'angle', xray = false, labels = true, wires = 'all', openLink = null, mode = '3d', wfilter = 'all', rackOnly = false;
 const photos = new Map(); // image id -> HTMLImageElement
 const models = new Map(); // model id -> parsed { parts, tris, size } (null while loading or broken)
 const undo = [], redo = []; let typingKey = null;
@@ -139,10 +139,17 @@ const photoUrl = id => photos.get(id)?.src || '';
 
 // ---------- view ----------
 let scene;
+// Rack only: the 3D view drops off-rack devices (except ones sitting on top of the rack) and every cable to them.
+function inView(b) {
+  if (!rackOnly) return b;
+  const off = (b.off || []).filter(o => o.where === 'top');
+  const keep = new Set([...b.items.flatMap(i => [i.id, ...(i.contents || []).map(c => c.id)]), ...off.map(o => o.id)]);
+  return { ...b, off, links: (b.links || []).filter(l => keep.has(l.from) && keep.has(l.to)) };
+}
 function renderScene() {
   if (mode === 'wiring') renderTrees($('#wiring'), build, { sel, filter: wfilter, onPick: id => select(id) });
-  else scene?.set({ build, sel, xray, labels, wires, photos, models, view });
-  renderLegend($('#legend'), build, mode === 'wiring' ? { mode, filter: wfilter } : { mode, filter: wires });
+  else scene?.set({ build: inView(build), sel, xray, labels, wires, photos, models, view });
+  renderLegend($('#legend'), mode === 'wiring' ? build : inView(build), mode === 'wiring' ? { mode, filter: wfilter } : { mode, filter: wires });
 }
 // Key: open or folded, remembered.
 {
@@ -241,7 +248,7 @@ $('#slots').addEventListener('pointermove', e => {
     const o = find(el.dataset.id), nu = plan.get(o.id) ?? o.u;
     el.style.transform = `translateY(${(o.u - nu) * drag.row}px)`;
   }
-  scene?.set({ build: { ...build, items: build.items.map(i => (plan.has(i.id) ? { ...i, u: plan.get(i.id) } : i)) }, sel: it.id, xray, labels, wires, photos, models, view });
+  scene?.set({ build: inView({ ...build, items: build.items.map(i => (plan.has(i.id) ? { ...i, u: plan.get(i.id) } : i)) }), sel: it.id, xray, labels, wires, photos, models, view });
 });
 function applyPlan(plan) {
   if (!plan || build.items.every(i => !plan.has(i.id) || plan.get(i.id) === i.u)) return false;
@@ -1068,6 +1075,7 @@ $('#views').addEventListener('click', e => {
   view = b.dataset.view; for (const x of $('#views').children) x.classList.toggle('on', x === b);
   scene.frame(view);
 });
+$('#rackonly').addEventListener('click', e => { rackOnly = !rackOnly; e.currentTarget.classList.toggle('on', rackOnly); e.currentTarget.setAttribute('aria-pressed', rackOnly); renderScene(); });
 $('#xray').addEventListener('click', e => { xray = !xray; e.currentTarget.classList.toggle('on', xray); e.currentTarget.setAttribute('aria-pressed', xray); renderScene(); });
 $('#labels').addEventListener('click', e => { labels = !labels; e.currentTarget.classList.toggle('on', labels); e.currentTarget.setAttribute('aria-pressed', labels); renderScene(); });
 $('#wires').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; wires = b.dataset.w; for (const x of $('#wires').children) x.classList.toggle('on', x === b); renderScene(); });

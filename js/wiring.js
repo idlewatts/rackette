@@ -73,8 +73,8 @@ export function newOff(kind = 'device') {
 }
 // Fill in anything an older or imported build is missing.
 export function normalizeWiring(b) {
-  b.off = (b.off || []).filter(o => o && OFF[o.kind]).map(o => ({ ...newOff(o.kind), ...o, id: o.id || uid() }));
-  b.links = (b.links || []).filter(l => l && KINDS[l.kind]).map(l => ({ ...newLink(l.kind), ...l, id: l.id || uid() }));
+  b.off = (b.off || []).filter(o => o && OFF[o.kind]).map(o => { const x = { ...newOff(o.kind), ...o, id: o.id || uid() }; delete x.planned; return x; });
+  b.links = (b.links || []).filter(l => l && KINDS[l.kind]).map(l => { const x = { ...newLink(l.kind), ...l, id: l.id || uid() }; delete x.planned; return x; });
   // The brick used to be set per cable; it now belongs to the device it powers.
   const N = nodes(b);
   for (const l of b.links) {
@@ -89,7 +89,7 @@ export function pruneLinks(b) {
   b.links = (b.links || []).filter(l => (!l.from || N.has(l.from)) && (!l.to || N.has(l.to)));
 }
 export function newLink(kind = 'eth', from = '', to = '') {
-  return { id: uid(), kind, from, fp: '', to, tp: '', poe: false, bus: true, len: '', color: '', planned: false, note: '' };
+  return { id: uid(), kind, from, fp: '', to, tp: '', poe: false, bus: true, len: '', color: '', note: '' };
 }
 export const linkColor = l => l.color || KINDS[l.kind]?.color || KINDS.other.color;
 // Does this cable also power the device at its far end?

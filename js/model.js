@@ -86,8 +86,9 @@ export function normalize(b) {
     const m = { ...base, ...it, opts: { ...base.opts, ...(it.opts || {}) }, io: { ...base.io, ...(it.io || {}) } };
     m.u = Math.max(1, Math.round(num(m.u, 1)));
     m.h = clamp(Math.round(num(m.h, 1)), 1, 42);
-    m.contents = (it.contents || []).map(c => ({ ...newContent(), ...c }));
+    m.contents = (it.contents || []).map(c => { const x = { ...newContent(), ...c }; delete x.planned; return x; });
     m.id = m.id || uid();
+    delete m.planned; // Owned / planned was dropped; older racks may still carry it.
     return m;
   });
   return out;
@@ -298,7 +299,7 @@ export function portCounts(list) {
 
 // ---- totals ----
 export function stats(b) {
-  let used = 0, drives = 0, fans = 0, tb = 0, watts = 0, price = 0, priced = 0, toBuy = 0, planned = 0;
+  let used = 0, drives = 0, fans = 0, tb = 0, watts = 0, price = 0, priced = 0;
   const front = [], back = [];
   for (const it of b.items) {
     used += it.h;
@@ -308,12 +309,11 @@ export function stats(b) {
     for (const p of parts) {
       watts += num(p.watts);
       if (num(p.price)) { price += num(p.price); priced++; }
-      if (p.planned || it.planned) { planned++; toBuy += num(p.price); }
     }
     front.push(...parsePorts(it.io.front)); back.push(...parsePorts(it.io.back));
   }
-  for (const o of b.off || []) { watts += num(o.watts); if (num(o.price)) { price += num(o.price); priced++; } if (o.planned) { planned++; toBuy += num(o.price); } }
-  return { used, free: b.units - used, drives, fans, tb, watts, price, priced, toBuy, planned, owned: price - toBuy, front: portCounts(front), back: portCounts(back) };
+  for (const o of b.off || []) { watts += num(o.watts); if (num(o.price)) { price += num(o.price); priced++; } }
+  return { used, free: b.units - used, drives, fans, tb, watts, price, priced, front: portCounts(front), back: portCounts(back) };
 }
 
 // Product name guess from a pasted shop URL: the longest hyphenated slug in the path.

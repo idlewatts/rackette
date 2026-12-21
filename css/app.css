@@ -171,7 +171,6 @@ table.bom{width:100%;border-collapse:collapse;font-size:13px}
 .tn em{font-style:normal;color:var(--mut);font-size:11.5px;margin-left:6px}
 .tn em.w{color:var(--warn)}
 .tn b{font-weight:600;font-variant-numeric:tabular-nums;font-size:12.5px;white-space:nowrap}
-.tn.plan span{opacity:.72}
 .tag.off{padding:0 8px;border-left:3px solid var(--t)}
 .tagline{position:absolute;left:0;top:0;height:1.5px;background:var(--t,var(--ink));opacity:.7;transform-origin:0 50%;pointer-events:none}
 .tag.len{pointer-events:none;padding:0 7px;height:20px;font-size:11.5px;background:color-mix(in srgb,var(--pane) 80%,transparent);color:var(--mut)}
@@ -263,8 +262,7 @@ dialog .row{justify-content:flex-end}
 .tr ul>li{padding-left:18px}
 .tr ul>li::before{content:'';position:absolute;left:0;top:0;width:14px;height:22px;border:solid var(--c);border-width:0 0 2px 2px;border-bottom-left-radius:7px}
 .tr ul>li:not(:last-child)::after{content:'';position:absolute;left:0;top:18px;bottom:0;border-left:2px solid var(--c)}
-.tr li.tplan::before,.tr li.tdot::before{border-left-style:dashed;border-bottom-style:dashed}.tr li.tplan::after,.tr li.tdot::after{border-left-style:dashed}
-.tr li.tplan>.tr-row .tr-card{opacity:.6}
+.tr li.tdot::before{border-left-style:dashed;border-bottom-style:dashed}.tr li.tdot::after{border-left-style:dashed}
 .tr-row{display:flex;align-items:flex-start;gap:5px;min-width:0}
 .tr-via{flex:none;margin-top:9px;font-size:10.5px;line-height:16px;padding:0 6px;border-radius:5px;background:color-mix(in srgb,var(--c) 15%,var(--pane));white-space:nowrap;font-variant-numeric:tabular-nums}
 .tr-via em{font-style:normal;color:var(--mut)}.tr-via .battery{color:#2e9e5b;font-weight:600}.tr-via .surge{color:light-dark(#b07800,#e0a526);font-weight:600}
@@ -298,10 +296,5 @@ svg.lanes{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
 .f-power .tr-din{display:none}
 .tr-ln b{color:var(--ink);font-weight:600}.tr-ln em{font-style:normal;opacity:.8}
 /* flow */
-/* planned (not bought yet) */
-.unit.plan,.offr.plan{opacity:.55;border-style:dashed}
-.bom tr.plan td{color:var(--mut)}.bom em.pl,.tr-pl{font-style:normal;font-size:10.5px;padding:0 5px;border-radius:4px;border:1px dashed var(--mut);color:var(--mut)}
-.tr-card.plan{opacity:.6;border-style:dashed}
-.lgb.lgplan{background:transparent;border:1.5px dashed var(--mut)}
 
 .lgsides{display:inline-flex;gap:3px;width:30px;justify-content:center}.lgsides b{width:12px;height:10px;border:solid #e8833a;border-width:0 0 2px 2px;border-radius:0 0 0 4px}.lgsides b+b{border-color:#2f7fe0;border-width:2px 2px 2px 0;border-radius:0 3px 3px 0}

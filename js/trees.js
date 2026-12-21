@@ -71,12 +71,11 @@ function load(A, id) {
 
 function card(build, A, id, sel, { input = '', din = '' } = {}) {
   const n = A.N.get(id), ws = A.warn.get(id) || [];
-  const planned = n.ref.planned || (n.kind === 'content' && n.unit.planned);
-  return `<button type="button" class="tr-card${n.kind === 'off' ? ' off' : ''}${planned ? ' plan' : ''}${owner(n) === sel ? ' sel' : ''}" data-pick="${esc(owner(n))}" data-id="${esc(id)}" style="--t:${n.tint}">
+  return `<button type="button" class="tr-card${n.kind === 'off' ? ' off' : ''}${owner(n) === sel ? ' sel' : ''}" data-pick="${esc(owner(n))}" data-id="${esc(id)}" style="--t:${n.tint}">
     <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${n.icon}"/></svg>
     <span class="tr-nm"><b>${esc(n.name)}</b><small>${esc(n.type)}${n.sub ? ' • ' + esc(n.sub) : ''}</small></span>
     <span class="tr-w">${W(A.T.draw.get(id) || n.watts)}</span>
-    <span class="tr-x">${input}${planned ? '<span class="tr-pl">planned</span>' : ''}<span class="tr-loc">${esc(locOf(build, n))}</span>${din}${strip(A, id)}${load(A, id)}${ws.map(w => `<span class="tr-warn">${esc(w.replace(n.name + ': ', ''))}</span>`).join('')}</span></button>`;
+    <span class="tr-x">${input}<span class="tr-loc">${esc(locOf(build, n))}</span>${din}${strip(A, id)}${load(A, id)}${ws.map(w => `<span class="tr-warn">${esc(w.replace(n.name + ': ', ''))}</span>`).join('')}</span></button>`;
 }
 // Data lanes: the cards keep the power tree on the left; every data cable is drawn on the right as a lane: a
 // vertical line beside the cards from its source (a dot, leaving the card's bottom edge) to each device it feeds (an
@@ -154,11 +153,11 @@ export function renderTrees(el, build, { sel = null, filter = 'all', onPick = ()
     if (seen.has(id)) return ''; seen.add(id); order.push(id);
     const ks = kids.get(id) || [];
     const st = l && edgeStyle(l);
-    const input = l ? `<span class="tr-via" style="--c:${st.color}">${esc(l.fp || 'any port')} <em>${how(A, l)}</em>${backupTag(A, l)}${l.planned ? ' <em>planned</em>' : ''}</span>` : '';
+    const input = l ? `<span class="tr-via" style="--c:${st.color}">${esc(l.fp || 'any port')} <em>${how(A, l)}</em>${backupTag(A, l)}</span>` : '';
     // Data cables into this card that aren't the line it hangs from: the source port, in the lane's colour.
     const din = (A.inc.get(id) || []).filter(x => x.kind !== 'power' && x !== l).map(x => `<span class="tr-din" style="--c:${edgeStyle(x).color}">${esc(x.fp || 'any port')} <em>${how(A, x)}</em></span>`).join('');
     const fade = (filter === 'data' && !hasData(id)) || (filter === 'power' && !hasPower(id));
-    return `<li class="${l && carries(l) ? 'tpow' : 'tnone'}${l?.planned ? ' tplan' : ''}${st?.dash && !l.planned ? ' tdot' : ''}${fade ? ' tfade' : ''}"${st ? ` style="--c:${st.color}"` : ''}><div class="tr-row">${card(build, A, id, sel, { input, din })}</div>${ks.length ? `<ul>${ks.map(k => li(k.to, k)).join('')}</ul>` : ''}</li>`;
+    return `<li class="${l && carries(l) ? 'tpow' : 'tnone'}${st?.dash ? ' tdot' : ''}${fade ? ' tfade' : ''}"${st ? ` style="--c:${st.color}"` : ''}><div class="tr-row">${card(build, A, id, sel, { input, din })}</div>${ks.length ? `<ul>${ks.map(k => li(k.to, k)).join('')}</ul>` : ''}</li>`;
   };
   // Wall outlet first, then anything else at the top (a modem with no power listed), biggest trees first.
   const roots = [...A.ids].filter(id => !P.get(id) || !A.ids.has(P.get(id).from));

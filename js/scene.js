@@ -156,16 +156,6 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
       }
     }
     buildOff(b);
-    // Planned (not bought yet) units, shelf items and off-rack devices are drawn see-through.
-    const plan = new Set([...b.items.filter(i => i.planned), ...b.items.flatMap(i => i.contents || []).filter(c => c.planned), ...(b.off || []).filter(o => o.planned)].map(x => x.id));
-    if (plan.size) items.traverse(o => {
-      if (!o.isMesh) return;
-      let p = o, hit = plan.has(o.userData.content);
-      while (!hit && p) { hit = plan.has(p.userData?.id); p = p.parent; }
-      if (!hit) return;
-      const fade = m => { const c = m.clone(); c.transparent = true; c.opacity = Math.min(c.opacity ?? 1, 0.3); c.depthWrite = false; return c; };
-      o.material = Array.isArray(o.material) ? o.material.map(fade) : fade(o.material);
-    });
     if (state.wires !== 'off') { if (state.wires !== 'power') buildCables(b); buildLinks(b); }
     sweepTex();
   }
@@ -254,7 +244,7 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
       const l = r.link, pw = isPower(l);
       if (state.wires === 'power' && !pw) continue;
       if (state.wires === 'data' && l.kind === 'power') continue;
-      const dim = lit && !lit.has(l.id), op = dim ? 0.13 : l.planned ? 0.42 : 1;
+      const dim = lit && !lit.has(l.id), op = dim ? 0.13 : 1;
       const curve = r.direct ? new THREE.CatmullRomCurve3(r.pts.map(p => new THREE.Vector3(...p)), false, 'centripetal') : roundPath(r.pts, 10);
       const segs = Math.min(400, 24 + r.pts.length * 14);
       const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, segs, (RADIUS[l.kind] || 2) * (lit && !dim ? 1.15 : 1), 8, false), mat(linkColor(l), op));
@@ -273,13 +263,13 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
         const t = ts.find(t => { const q = curve.getPointAt(t); return !adapters.some(a => a.distanceTo(q) < 62); }) ?? 0.5;
         const at = curve.getPointAt(t), tan = curve.getTangentAt(t).normalize();
         adapters.push(at);
-        const box = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(plug === 'brick' ? '#3a3d43' : '#e4e4e0', l.planned ? 0.5 : 1));
+        const box = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(plug === 'brick' ? '#3a3d43' : '#e4e4e0', 1));
         box.position.copy(at); box.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), tan); cables.add(box);
       }
       if (r.away && !dim && state.labels) {
         const a = new THREE.Vector3(...r.pts[r.away[0]]), z = new THREE.Vector3(...r.pts[r.away[1]]);
         const el = document.createElement('span'); el.className = 'tag len';
-        el.textContent = `${KINDS[l.kind].short} ≈ ${fmtM(cableLen(r))}${l.planned ? ' · planned' : ''}`;
+        el.textContent = `${KINDS[l.kind].short} ≈ ${fmtM(cableLen(r))}`;
         labelLayer.append(el); tags.push({ el, abs: true, off: true, p: a.lerp(z, 0.5) });
       }
     }

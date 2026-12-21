@@ -1,5 +1,5 @@
 // Rackette UI: rack elevation, inspector, builds, undo, sharing.
-import { TYPES, COLORS, FRAMES, DRIVES, U, newItem, newContent, newBuild, normalize, sampleBuild, canPlace, placeAt, topFree, occupancy, reorder, CABLE_COLORS,
+import { TYPES, COLORS, FRAMES, DRIVES, U, newItem, newContent, newBuild, normalize, sampleBuild, canPlace, placeAt, topFree, occupancy, reorder, isRear, faceOf, CABLE_COLORS,
   uLabel, rangeLabel, driveLayout, fanLayout, gridLayout, FAN_SIZES, driveFit, contentsLayout, canHold, parsePorts, stats, nameFromUrl, isUrl, uid, clamp, num } from './model.js';
 import * as store from './store.js';
 import { createView } from './scene.js';
@@ -172,24 +172,27 @@ $('#wfilter').addEventListener('click', e => { const b = e.target.closest('butto
 
 // ---------- elevation ----------
 function renderSlots() {
-  const el = $('#slots'), occ = occupancy(build), rows = [], ww = wireWarnMap(true);
+  const el = $('#slots'), occ = occupancy(build), rocc = occupancy(build, null, 'rear'), anyRear = build.items.some(isRear), rows = [], ww = wireWarnMap(true);
+  // With rear-mounted units the list gets a second column: front units on the left, rear ones beside them.
+  const fcol = (u, h) => (anyRear && rocc.slice(u, u + h).some(Boolean) ? 'grid-column:2' : 'grid-column:2/-1');
   $('#unitsOut').textContent = build.units + 'U';
   for (let u = build.units; u >= 1; u--) {
     const r = build.units - u + 1;
     rows.push(`<span class="un" style="grid-row:${r}">${uLabel(build, u)}</span>`);
-    if (!occ[u]) rows.push(`<button class="free${u === 1 || occ[u - 1] ? ' last' : ''}" style="grid-row:${r}" data-u="${u}">+ Add at U${uLabel(build, u)}</button>`);
+    if (!occ[u]) rows.push(`<button class="free${u === 1 || occ[u - 1] ? ' last' : ''}" style="grid-row:${r};${fcol(u, 1)}" data-u="${u}">+ Add at U${uLabel(build, u)}</button>`);
   }
   for (const it of build.items) {
     if (it.u + it.h - 1 > build.units) continue;
     const T = TYPES[it.type], top = build.units - (it.u + it.h - 1) + 1;
-    const sub = [rangeLabel(build, it), (it.name ? T.label : '') + (it.sub ? (it.name ? ' • ' : '') + it.sub : ''), it.type === 'storage' ? `${driveLayout(it).count} drives` : '', it.type === 'fan' ? `${fanLayout(it).count} × ${it.opts.size} mm` : '', it.contents.length && canHold(it.type) ? `${it.contents.length} behind` : ''].filter(Boolean).join(' · ');
+    const sub = [rangeLabel(build, it) + (isRear(it) ? ' rear' : ''), (it.name ? T.label : '') + (it.sub ? (it.name ? ' • ' : '') + it.sub : ''), it.type === 'storage' ? `${driveLayout(it).count} drives` : '', it.type === 'fan' ? `${fanLayout(it).count} × ${it.opts.size} mm` : '', it.contents.length && canHold(it.type) ? `${it.contents.length} behind` : ''].filter(Boolean).join(' · ');
     const wl = [...itemWarnings(it), ...(ww.get(it.id) || []), ...it.contents.flatMap(c => ww.get(c.id) || [])];
     const warn = wl.length ? `<svg class="warn" viewBox="0 0 24 24" role="img" aria-label="${esc(wl.join('; '))}"><title>${esc(wl.join('\n'))}</title><path d="M12 3 2 21h20zM12 10v5M12 18h.01"/></svg>` : '';
-    rows.push(`<div class="unit${it.id === sel ? ' sel' : ''}" role="button" tabindex="0" data-id="${it.id}" style="grid-row:${top}/span ${it.h};--t:${T.tint}">
+    rows.push(`<div class="unit${it.id === sel ? ' sel' : ''}${isRear(it) ? ' rear' : ''}" role="button" tabindex="0" data-id="${it.id}" style="grid-row:${top}/span ${it.h};${isRear(it) ? 'grid-column:3' : fcol(it.u, it.h)};--t:${T.tint}">
       ${icon(T.icon)}<span class="tx"><b>${esc(it.name || T.label)}</b>${it.h > 1 || true ? `<small>${esc(sub)}</small>` : ''}</span>
       ${warn}${it.img && photoUrl(it.img) && it.h > 1 ? `<img class="th" alt="" src="${photoUrl(it.img)}">` : ''}</div>`);
   }
   el.style.gridTemplateRows = `repeat(${build.units}, var(--row))`;
+  el.style.gridTemplateColumns = anyRear ? '34px minmax(0,1.25fr) minmax(0,1fr)' : '';
   el.innerHTML = rows.join('');
   $('#offlist').innerHTML = (build.off || []).map(o => {
     const K = OFF[o.kind] || OFF.device, w = WHERE.find(x => x[0] === o.where)?.[1] || '';
@@ -229,6 +232,7 @@ let drag = null;
 $('#slots').addEventListener('pointerdown', e => {
   const el = e.target.closest('.unit'); if (!el || e.button) return;
   const it = find(el.dataset.id);
+  if (isRear(it)) { select(it.id); return; } // rear units move with Bottom U in the inspector
   drag = { el, it, y: e.clientY, moved: false, row: el.parentElement.querySelector('.un').offsetHeight, plan: null, key: '' };
   el.setPointerCapture(e.pointerId);
 });
@@ -325,6 +329,12 @@ function itemWarnings(it) {
     if (!L.count) w.push(`A ${it.opts.size} mm fan needs ${L.need}U`);
   }
   if (canHold(it.type) && it.contents.length) w.push(...contentsLayout(it).warn);
+  // A front and a rear unit in the same U must not meet in the middle.
+  for (const o of build.items) {
+    if (o === it || faceOf(o) === faceOf(it) || o.u > it.u + it.h - 1 || it.u > o.u + o.h - 1) continue;
+    const need = num(it.depth) + num(o.depth);
+    if (need > build.depth) w.push(`Runs into ${o.name || TYPES[o.type].label} on the ${faceOf(o)} rails: ${num(it.depth)} + ${num(o.depth)} mm > ${build.depth} mm deep`);
+  }
   return w;
 }
 
@@ -361,6 +371,7 @@ function renderInsp() {
     <div class="sec"><h3>Placement</h3>
       <div class="f2">${field('Bottom U', stepper('u', uLabel(build, it.u), 'Bottom U'))}${field('Height', stepper('h', it.h, 'Height in U'))}</div>
       ${field('Depth', `<input type="number" id="f-depth" data-k="depth" value="${it.depth}" min="1" step="5" aria-label="Depth in mm">`, 'f-depth')}
+      ${field('Rails', seg('mount', faceOf(it), [['front', 'Front'], ['rear', 'Rear']]))}
       ${field('Colour', swatches('color', it.color, COLORS))}
     </div>
     ${typeSection(it)}
@@ -850,6 +861,11 @@ $('#insp').addEventListener('click', async e => {
   if (b.dataset.seg) {
     const k = b.dataset.seg, v = b.dataset.v;
     if (k.startsWith('r.')) return change(() => { build[k.slice(2)] = v; });
+    if (k === 'mount') {
+      if (v === faceOf(it)) return;
+      if (!canPlace(build, it.id, it.u, it.h, v)) { toast(`The ${v} rails at ${rangeLabel(build, it)} are taken`); return renderInsp(); }
+      return change(() => { if (v === 'rear') it.mount = 'rear'; else delete it.mount; });
+    }
     if (k === 'm.mode') return change(() => { it.model.mode = v; delete it.model.replace; });
     if (k === 'c.color' || k === 'c.psu') { const c = it.contents[+b.closest('[data-ci]').dataset.ci]; return change(() => { c[k.slice(2)] = v; }); }
     if (k === 'opts.grid') return change(() => {

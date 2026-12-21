@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { U, GAP, PANEL_W, INNER_W, HOLE_X, FRAMES, DRIVES, TYPES, CABLE_COLORS, cablePlan, driveLayout, contentsLayout, canHold, frontModule, parsePorts, rangeLabel, uLabel, num, clamp } from './model.js';
+import { U, GAP, PANEL_W, INNER_W, HOLE_X, FRAMES, DRIVES, TYPES, CABLE_COLORS, cablePlan, driveLayout, contentsLayout, canHold, frontModule, parsePorts, rangeLabel, uLabel, num, clamp, isRear } from './model.js';
 import { rotMatrix, mkey } from './models.js';
 import { OFF, KINDS, routes, offLayout, trayLayout, plugOf, nodes, linkColor, tracePath, isPower, fmtM, cableLen } from './wiring.js';
 import { drawFace, drawBack, drawBoxFace, driveLabel, driveEnd, railTex, textSprite, shadowTex, panelColor, shade, lum } from './faces.js';
@@ -97,7 +97,7 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
       let info; const faceTex = canvasTex('f' + key, () => { info = drawFace(it, photo); return info.canvas; });
       const cutFace = faceTex.userData.cut ??= (info ? info.cut : false);
       const glow = faceTex.userData.glow ??= (info ? info.glow : false);
-      portMap.set(it.id, { ports: faceTex.userData.ports ??= (info ? info.ports : []), top: y0 + hh });
+      portMap.set(it.id, { ports: faceTex.userData.ports ??= (info ? info.ports : []), top: y0 + hh, rear: isRear(it) });
       const faceMat = std(0xffffff, { map: faceTex, metalness: lum(base) > 0.5 ? 0.45 : 0.35, roughness: 0.5, xo: 0.55, ...(glow ? { emissive: 0xffffff, emissiveMap: faceTex, emissiveIntensity: 0.55 } : {}) });
       const edge = std(base);
       const parsed = it.model && state.models.get(mkey(it.model));
@@ -140,9 +140,10 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
       }
       if (it.type === 'storage') addDrives(g, it, cy);
       if (holds) addContents(g, it, y0 + 1.5);
+      if (isRear(it)) { g.rotation.y = Math.PI; g.position.z = -D; } // on the rear rails: the same unit, turned round
       if (it.id === state.sel) {
         const sel = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(PANEL_W + 3, hh + 2, depth + 6)), new THREE.LineBasicMaterial({ color: 0x4d9bff, depthTest: false, transparent: true, opacity: 0.95 }));
-        sel.position.set(0, cy, (4 - depth) / 2); sel.renderOrder = 20; overlay.add(sel);
+        sel.position.set(0, cy, isRear(it) ? -D - (4 - depth) / 2 : (4 - depth) / 2); sel.renderOrder = 20; overlay.add(sel);
       }
       if (state.labels) {
         const el = document.createElement('button');
@@ -151,8 +152,9 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
         const a = document.createElement('b'); a.textContent = rangeLabel(b, it);
         el.append(a, ' ', it.name || TYPES[it.type].label);
         if (it.sub) { const s = document.createElement('i'); s.textContent = ' • ' + it.sub; el.append(s); }
+        if (isRear(it)) { const s = document.createElement('i'); s.textContent = ' • rear'; el.append(s); }
         el.onclick = () => onPick(it.id);
-        labelLayer.append(el); tags.push({ el, p: new THREE.Vector3(OUTER + 6, cy, 4) });
+        labelLayer.append(el); tags.push({ el, p: new THREE.Vector3(OUTER + 6, cy, isRear(it) ? -D - 4 : 4) });
       }
     }
     buildOff(b);
@@ -164,10 +166,10 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
   function buildCables(b) {
     const mats = new Map(), mat = c => { if (!mats.has(c)) mats.set(c, new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0.05 })); return mats.get(c); };
     const plug = new THREE.MeshStandardMaterial({ color: 0xdfe6ea, roughness: 0.25, metalness: 0, transparent: true, opacity: 0.75 });
-    const at = (pm, p) => new THREE.Vector3(p.x - PANEL_W / 2, pm.top - p.y, 2.5);
+    const at = (pm, p) => (pm.rear ? new THREE.Vector3(PANEL_W / 2 - p.x, pm.top - p.y, -D - 2.5) : new THREE.Vector3(p.x - PANEL_W / 2, pm.top - p.y, 2.5));
     for (const run of cablePlan(b)) {
       const A = portMap.get(run.from), B = portMap.get(run.to);
-      if (!A?.ports.length || !B?.ports.length) continue;
+      if (!A?.ports.length || !B?.ports.length || A.rear || B.rear) continue; // patch cables are drawn for front units only
       for (let i = 0; i < run.n; i++) {
         const pa = A.ports[(run.fromStart || 0) + i], pb = B.ports[run.toStart + i]; if (!pa || !pb) continue;
         const a = at(A, pa), z = at(B, pb), col = run.color === 'rainbow' ? RAINBOW[i % RAINBOW.length] : CABLE_COLORS[run.color] || CABLE_COLORS.blue;

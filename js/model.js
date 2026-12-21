@@ -114,17 +114,21 @@ export function sampleBuild() {
 }
 
 // ---- slots ----
-export function occupancy(b, exceptId) {
+// Units mount on the front rails, or on the rear rails of a four-post rack (a PDU behind a fan panel): each face
+// has its own slots, so a front and a rear unit can share a U.
+export const isRear = it => it?.mount === 'rear';
+export const faceOf = it => (isRear(it) ? 'rear' : 'front');
+export function occupancy(b, exceptId, face = 'front') {
   const a = new Array(b.units + 2).fill(null);
   for (const it of b.items) {
-    if (it.id === exceptId) continue;
+    if (it.id === exceptId || faceOf(it) !== face) continue;
     for (let k = it.u; k < it.u + it.h; k++) if (k <= b.units) a[k] = it.id;
   }
   return a;
 }
-export function canPlace(b, id, u, h) {
+export function canPlace(b, id, u, h, face = faceOf(b.items.find(i => i.id === id))) {
   if (u < 1 || u + h - 1 > b.units) return false;
-  const a = occupancy(b, id);
+  const a = occupancy(b, id, face);
   for (let k = u; k < u + h; k++) if (a[k]) return false;
   return true;
 }
@@ -151,7 +155,7 @@ export function placeAt(b, u, h) {
 // u: wanted bottom U (nearest slot wins). dir (+1/-1): instead step to the next slot up or down.
 export function reorder(b, id, u, dir = 0) {
   const me = b.items.find(i => i.id === id);
-  const others = new Map(b.items.filter(i => i.id !== id && i.u + i.h - 1 <= b.units).map(i => [i.u, i]));
+  const others = new Map(b.items.filter(i => i.id !== id && !isRear(i) && i.u + i.h - 1 <= b.units).map(i => [i.u, i]));
   const blocks = [];
   for (let k = 1; k <= b.units;) {
     if (k >= me.u && k < me.u + me.h) { k++; continue; }            // its own slots disappear
@@ -299,10 +303,10 @@ export function portCounts(list) {
 
 // ---- totals ----
 export function stats(b) {
-  let used = 0, drives = 0, fans = 0, tb = 0, watts = 0, price = 0, priced = 0;
+  const usedU = new Set(); let drives = 0, fans = 0, tb = 0, watts = 0, price = 0, priced = 0;
   const front = [], back = [];
   for (const it of b.items) {
-    used += it.h;
+    for (let k = it.u; k < it.u + it.h; k++) usedU.add(k);
     if (it.type === 'storage') { const L = driveLayout(it); drives += L.count; tb += L.count * num(it.opts.tb); }
     if (it.type === 'fan') fans += fanLayout(it).count;
     const parts = [it, ...(canHold(it.type) ? it.contents : [])];
@@ -313,6 +317,7 @@ export function stats(b) {
     front.push(...parsePorts(it.io.front)); back.push(...parsePorts(it.io.back));
   }
   for (const o of b.off || []) { watts += num(o.watts); if (num(o.price)) { price += num(o.price); priced++; } }
+  const used = usedU.size;
   return { used, free: b.units - used, drives, fans, tb, watts, price, priced, front: portCounts(front), back: portCounts(back) };
 }
 

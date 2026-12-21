@@ -1,6 +1,6 @@
 // Cables between devices (power, network, USB, video) and the devices that sit off the rack.
 // A link runs from its source to the device it feeds: wall → UPS → device, router → switch → device, host → USB device.
-import { U, GAP, PANEL_W, INNER_W, TYPES, parsePorts, contentsLayout, canHold, holdFrom, num, clamp, uid } from './model.js';
+import { U, GAP, PANEL_W, INNER_W, TYPES, parsePorts, contentsLayout, canHold, holdFrom, num, clamp, uid, isRear } from './model.js';
 
 export const POST = 20, OUTER = INNER_W / 2 + POST, FLOOR = -12;
 
@@ -357,7 +357,10 @@ export function trayLayout(b) {
     const cols = Math.max(1, Math.floor((INNER_W - 24) / 40)), rows = Math.max(1, Math.floor((D + zIn - 8) / 70));
     list.forEach(([l, psu], i) => {
       const [w, h, d] = BRICK[psu] || BRICK.brick, c = i % cols, r = Math.floor(i / cols) % rows, lay = Math.floor(i / (cols * rows));
-      out.set(l.id, { x: -INNER_W / 2 + 12 + 20 + c * 40, y: y0 + 1 + h / 2 + lay * (h + 2), z: zIn - 6 - r * 70 - d / 2, w, h, d, psu, zIn, host: host ? host.id : null, py: (pdu.u - 1) * U + GAP / 2 + U / 2 });
+      const t = { x: -INNER_W / 2 + 12 + 20 + c * 40, y: y0 + 1 + h / 2 + lay * (h + 2), z: zIn - 6 - r * 70 - d / 2, w, h, d, psu, zIn, host: host ? host.id : null, py: (pdu.u - 1) * U + GAP / 2 + U / 2 };
+      // A unit on the rear rails is the same unit turned round: mirror front-to-back (and left-right).
+      if (isRear(it)) Object.assign(t, { raw: { x: t.x, z: t.z, zIn }, rear: true, x: -t.x, z: -D - t.z, zIn: -D - zIn });
+      out.set(l.id, t);
     });
   }
   return out;
@@ -389,8 +392,14 @@ export function routes(b, frontPort = () => null) {
     if (!contentBoxes.has(it.id)) contentBoxes.set(it.id, contentsLayout(it).boxes);
     return contentBoxes.get(it.id).find(x => x.c.id === c.id);
   };
-  // Point where a device's cable leaves it, the way out, and the outward direction.
+  // Point where a device's cable leaves it, the way out, and the outward direction. A rear-mounted unit is
+  // worked out as if it were on the front, then mirrored to the back; raw keeps the unmirrored anchor.
+  const mir = p => [-p[0], p[1], -D - p[2]];
   function anchor(e) {
+    const a = anchorAt(e), it = e.n.kind !== 'off' && e.n.unit;
+    return isRear(it) ? { p: mir(a.p), nrm: [-a.nrm[0], a.nrm[1], -a.nrm[2]], raw: a } : a;
+  }
+  function anchorAt(e) {
     const k = faceIdx.get(e.key) || 0; faceIdx.set(e.key, k + 1);
     const cnt = faceCount.get(e.key), n = e.n;
     if (n.kind === 'off') { const L = OL.get(n.id); return { p: L.a, nrm: L.n, off: L }; }
@@ -433,7 +442,15 @@ export function routes(b, frontPort = () => null) {
       return [p, p1, [p[0], p[1], zL], [lx, p[1], zL]];
     };
     const tray = TR.get(l.id);
-    if (tray) { // PDU outlet -> brick in the tray (behind the PDU, or in the unit it names) -> DC lead to the device
+    if (tray?.rear) { // same as below, worked out unmirrored, then the brick's lead comes round the right side
+      const p = (A.raw || A).p, ty = tray.y, R = tray.raw, front = R.z + tray.d / 2, back = R.z - tray.d / 2;
+      const n = (A.raw || A).nrm, side = -(OUTER + 10);
+      const ac = (n[2] > 0 // outlets on the PDU's outer face: out, round the side, into the tray
+        ? [p, [p[0], p[1], p[2] + 14], [side, p[1], p[2] + 14], [side, p[1], R.zIn], [R.x, ty, R.zIn], [R.x, ty, front], [R.x, ty, back]]
+        : [p, [p[0], p[1], R.zIn], [R.x, ty, R.zIn], [R.x, ty, front], [R.x, ty, back]]).map(mir), m = ac.at(-1), sx = OUTER + 10;
+      pts = [...ac, [sx, ty, m[2]], [sx, ty, zL], [lx, ty, zL], ...chain(B, 1).reverse()];
+      if (B.off?.where === 'away') away = [pts.length - 3, pts.length - 2];
+    } else if (tray) { // PDU outlet -> brick in the tray (behind the PDU, or in the unit it names) -> DC lead to the device
       const p = A.p, ty = tray.y, front = tray.z + tray.d / 2, back = tray.z - tray.d / 2;
       const sx = -(OUTER + 10), ac = tray.host // brick tray in another unit: down the side of the rack to its U
         ? A.nrm[2] > 0

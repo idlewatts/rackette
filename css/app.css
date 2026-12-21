@@ -60,6 +60,7 @@ h3{color:var(--mut);font-weight:600}
 .unit .th{flex:none;width:34px;height:24px;border-radius:3px;object-fit:cover}
 .unit.sel{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
 .unit.drag{opacity:.9;z-index:3;cursor:grabbing;box-shadow:0 6px 20px rgba(0,0,0,.35)}
+.unit.rear{cursor:pointer;margin-left:4px;border-style:dashed}
 .slots.dragging .unit:not(.drag){transition:transform .14s ease-out}
 .slots.dragging .free{color:transparent!important;background:none!important}
 @media (prefers-reduced-motion:reduce){.slots.dragging .unit:not(.drag){transition:none}}

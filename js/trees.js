@@ -1,6 +1,7 @@
 // Wiring as one tree: every device hangs under what powers it (mains, PoE and USB power are all power), children
 // in port order. Each card says how it's fed and where it sits; data-only cables (an uplink, a USB drive) are
-// listed on the card. Port squares show what's free.
+// listed on the card, and the device they come from lists them too, as small links under it (so the Beelink shows
+// the USB drive it talks to even though the PDU powers the drive). Port squares show what's free.
 import { nodes, feeds, carries, powerTree, supplyOf, owner, outletBackup, batteryOf, portsOf, portFamily, wiringWarnings, fmtM } from './wiring.js';
 import { rangeLabel, num } from './model.js';
 import { edgeStyle } from './diagram.js';
@@ -72,7 +73,7 @@ function load(A, id) {
 function card(build, A, id, sel, { input = '', lines = '' } = {}) {
   const n = A.N.get(id), ws = A.warn.get(id) || [];
   const planned = n.ref.planned || (n.kind === 'content' && n.unit.planned);
-  return `<button type="button" class="tr-card${n.kind === 'off' ? ' off' : ''}${planned ? ' plan' : ''}${owner(n) === sel ? ' sel' : ''}" data-pick="${esc(owner(n))}" style="--t:${n.tint}">
+  return `<button type="button" class="tr-card${n.kind === 'off' ? ' off' : ''}${planned ? ' plan' : ''}${owner(n) === sel ? ' sel' : ''}" data-pick="${esc(owner(n))}" data-id="${esc(id)}" style="--t:${n.tint}">
     <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${n.icon}"/></svg>
     <span class="tr-nm"><b>${esc(n.name)}</b><small>${esc(n.type)}${n.sub ? ' • ' + esc(n.sub) : ''}</small></span>
     <span class="tr-w">${W(A.T.draw.get(id) || n.watts)}</span>
@@ -91,6 +92,7 @@ function otherLines(A, id, skip) {
   return `<span class="tr-lns">${ls.map(row).join('')}</span>`;
 }
 
+let jump = null;
 export function renderTrees(el, build, { sel = null, filter = 'all', onPick = () => {} } = {}) {
   const A = analyze(build, filter);
   if (!A.ids.size) { el.innerHTML = `<p class="wempty">${A.all.length ? `No ${filter} cables yet.` : 'No cables yet. Select a device and add one under Cables.'}</p>`; return; }
@@ -101,12 +103,20 @@ export function renderTrees(el, build, { sel = null, filter = 'all', onPick = ()
   const inet = id => { const n = A.N.get(id); return n.kind === 'off' && n.ref.kind === 'modem' ? 1 : 0; };
   for (const [p, ls] of kids) ls.sort((a, b) => inet(b.to) - inet(a.to) || A.portIdx(p, a.fp) - A.portIdx(p, b.fp));
   const seen = new Set();
+  // Cables out of a device to something that hangs elsewhere (powered by something else): shown as links under it.
+  const refsOf = id => (A.out.get(id) || []).filter(x => A.ids.has(x.to) && P.get(x.to) !== x).sort((a, b) => A.portIdx(id, a.fp) - A.portIdx(id, b.fp));
+  const ref = x => {
+    const n = A.N.get(x.to), st = edgeStyle(x), up = P.get(x.to), pn = up && A.N.get(up.from);
+    return `<li class="tref${x.planned ? ' tplan' : ''}${st.dash && !x.planned ? ' tdot' : ''}" style="--c:${st.color}"><div class="tr-row"><span class="tr-via" style="--c:${st.color}">${esc(x.fp || 'any port')} <em>${how(A, x)}</em>${x.planned ? ' <em>planned</em>' : ''}</span>`
+      + `<button type="button" class="tr-ref${owner(n) === sel ? ' sel' : ''}" data-pick="${esc(owner(n))}" data-jump="${esc(x.to)}" style="--t:${n.tint}" title="Go to ${esc(n.name)}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${n.icon}"/></svg><b>${esc(n.name)}</b>${x.tp ? `<em>on ${esc(x.tp)}</em>` : ''}${pn ? `<small>${up.kind === 'power' ? 'powered by' : up.kind === 'eth' && up.poe ? 'PoE from' : up.kind === 'usb' ? 'USB power from' : 'under'} ${esc(pn.name)}${up.fp ? ' · ' + esc(up.fp) : ''} ↗</small>` : ''}</button></div></li>`;
+  };
   const li = (id, l) => {
     if (seen.has(id)) return ''; seen.add(id);
-    const ks = kids.get(id) || [], skip = new Set([l, ...ks].filter(Boolean));
+    const ks = kids.get(id) || [], rs = refsOf(id), skip = new Set([l, ...ks, ...rs].filter(Boolean));
+    const sub = [...ks.map(k => ({ l: k, h: () => li(k.to, k) })), ...rs.map(r => ({ l: r, h: () => ref(r) }))].sort((a, b) => A.portIdx(id, a.l.fp) - A.portIdx(id, b.l.fp) || inet(b.l.to) - inet(a.l.to));
     const st = l && edgeStyle(l);
     const input = l ? `<span class="tr-via" style="--c:${st.color}">${esc(l.fp || 'any port')} <em>${how(A, l)}</em>${backupTag(A, l)}${l.planned ? ' <em>planned</em>' : ''}</span>` : '';
-    return `<li${st ? ` class="${l.planned ? 'tplan' : ''}${st.dash && !l.planned ? ' tdot' : ''}" style="--c:${st.color}"` : ''}><div class="tr-row">${card(build, A, id, sel, { input, lines: otherLines(A, id, skip) })}</div>${ks.length ? `<ul>${ks.map(k => li(k.to, k)).join('')}</ul>` : ''}</li>`;
+    return `<li${st ? ` class="${l.planned ? 'tplan' : ''}${st.dash && !l.planned ? ' tdot' : ''}" style="--c:${st.color}"` : ''}><div class="tr-row">${card(build, A, id, sel, { input, lines: otherLines(A, id, skip) })}</div>${sub.length ? `<ul>${sub.map(x => x.h()).join('')}</ul>` : ''}</li>`;
   };
   // Wall outlet first, then anything else at the top (a modem with no power listed), biggest trees first.
   const roots = [...A.ids].filter(id => !P.get(id) || !A.ids.has(P.get(id).from));
@@ -115,5 +125,6 @@ export function renderTrees(el, build, { sel = null, filter = 'all', onPick = ()
   let body = roots.map(r => li(r, P.get(r))).join('');
   for (const id of A.ids) if (!seen.has(id)) body += li(id, null); // anything caught in a loop
   el.innerHTML = `<div class="trees"><section class="tp"><ul class="tr">${body}</ul></section></div>`;
-  el.onclick = e => { const c = e.target.closest('[data-pick]'); if (c) onPick(c.dataset.pick); };
+  if (jump) { const c = el.querySelector(`.tr-card[data-id="${CSS.escape(jump)}"]`); jump = null; if (c) { c.scrollIntoView({ block: 'center', behavior: 'smooth' }); c.classList.add('flash'); } }
+  el.onclick = e => { const c = e.target.closest('[data-pick]'); if (!c) return; jump = c.dataset.jump || null; onPick(c.dataset.pick); };
 }

@@ -290,6 +290,13 @@ dialog .row{justify-content:flex-end}
 .tr-x .tr-via b{font-weight:600}
 .tr-lns{grid-column:2/-1;display:flex;flex-direction:column;gap:1px;font-size:11px;color:var(--mut);min-width:0}
 .tr-ln{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tr-ln i{display:inline-block;width:12px;height:0;border-top:2px dashed var(--c);vertical-align:3px;margin-right:5px}
+.tr-ref{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;margin-top:5px;padding:3px 9px;font:inherit;font-size:11.5px;color:inherit;text-align:left;background:transparent;border:1px dashed var(--line);border-left:3px solid var(--t);border-radius:7px;cursor:pointer;white-space:nowrap;overflow:hidden}
+.tr-ref:hover{border-color:var(--mut);border-left-color:var(--t)}.tr-ref.sel{outline:2px solid var(--acc);outline-offset:1px}
+.tr-ref .ic{flex:none;width:13px;height:13px;color:var(--t);fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tr-ref b{flex:none;font-weight:600}.tr-ref em{flex:none;font-style:normal;color:var(--mut)}.tr-ref small{flex:0 1 auto;min-width:0;color:var(--mut);font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tr li.tref::before{border-left-style:dashed;border-bottom-style:dashed}
+.tr-card.flash{animation:trflash 1.2s ease-out}@keyframes trflash{0%,40%{outline:3px solid var(--acc);outline-offset:3px}}
+@media (max-width:700px){.tr-row .tr-ref{margin-top:0}.tr-ref em{display:none}}
 .tr-ln b{color:var(--ink);font-weight:600}.tr-ln em{font-style:normal;opacity:.8}
 /* flow */
 /* planned (not bought yet) */

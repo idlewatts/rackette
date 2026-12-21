@@ -1,7 +1,6 @@
 // Wiring as one tree: every device hangs under what powers it (mains, PoE and USB power are all power), children
-// in port order. Each card says how it's fed and where it sits; data-only cables (an uplink, a USB drive) are
-// listed on the card, and the device they come from lists them too, as small links under it (so the Beelink shows
-// the USB drive it talks to even though the PDU powers the drive). Port squares show what's free.
+// in port order, drawn on the left. Data cables are drawn as lanes on the right (see drawLanes), so a bridge powered
+// by the PDU and fed by the gateway shows both. Port squares show what's free.
 import { nodes, feeds, carries, powerTree, supplyOf, owner, outletBackup, batteryOf, portsOf, portFamily, wiringWarnings, fmtM } from './wiring.js';
 import { rangeLabel, num } from './model.js';
 import { edgeStyle } from './diagram.js';
@@ -70,31 +69,75 @@ function load(A, id) {
   return bits.map(b => `<span>${b}</span>`).join('');
 }
 
-function card(build, A, id, sel, { input = '', lines = '' } = {}) {
+function card(build, A, id, sel, { input = '', din = '' } = {}) {
   const n = A.N.get(id), ws = A.warn.get(id) || [];
   const planned = n.ref.planned || (n.kind === 'content' && n.unit.planned);
   return `<button type="button" class="tr-card${n.kind === 'off' ? ' off' : ''}${planned ? ' plan' : ''}${owner(n) === sel ? ' sel' : ''}" data-pick="${esc(owner(n))}" data-id="${esc(id)}" style="--t:${n.tint}">
     <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${n.icon}"/></svg>
     <span class="tr-nm"><b>${esc(n.name)}</b><small>${esc(n.type)}${n.sub ? ' • ' + esc(n.sub) : ''}</small></span>
     <span class="tr-w">${W(A.T.draw.get(id) || n.watts)}</span>
-    <span class="tr-x">${input}${planned ? '<span class="tr-pl">planned</span>' : ''}<span class="tr-loc">${esc(locOf(build, n))}</span>${strip(A, id)}${load(A, id)}${ws.map(w => `<span class="tr-warn">${esc(w.replace(n.name + ': ', ''))}</span>`).join('')}</span>
-    ${lines}</button>`;
+    <span class="tr-x">${input}${planned ? '<span class="tr-pl">planned</span>' : ''}<span class="tr-loc">${esc(locOf(build, n))}</span>${din}${strip(A, id)}${load(A, id)}${ws.map(w => `<span class="tr-warn">${esc(w.replace(n.name + ': ', ''))}</span>`).join('')}</span></button>`;
 }
-// Cables a card lists besides the one it hangs under: "LAN ← UCG Ultra · RJ45 1", "USB data → WD Red DAS".
-function otherLines(A, id, skip) {
-  const ls = [...(A.inc.get(id) || []), ...(A.out.get(id) || [])].filter(l => !skip.has(l));
-  if (!ls.length) return '';
-  const row = l => {
-    const inn = l.to === id, o = A.N.get(inn ? l.from : l.to), st = edgeStyle(l);
-    const port = inn ? l.fp : l.tp, mine = inn ? l.tp : l.fp;
-    return `<span class="tr-ln" style="--c:${st.color}"><i></i>${how(A, l)} ${inn ? '←' : '→'} <b>${esc(o.name)}</b>${port ? ' · ' + esc(port) : ''}${mine ? ` <em>on ${esc(mine)}</em>` : ''}${l.planned ? ' <em>planned</em>' : ''}</span>`;
-  };
-  return `<span class="tr-lns">${ls.map(row).join('')}</span>`;
+// Data lanes: the cards keep the power tree on the left; every data cable is drawn on the right as a lane: a
+// vertical line beside the cards from its source (a dot, leaving the card's bottom edge) to each device it feeds (an
+// arrow into the card's top edge). One lane per source and cable kind, packed so lanes that overlap never share a
+// column; short lanes sit nearest the cards. The filter only fades a side, so cards never move when it changes.
+const LANE = () => (innerWidth < 700 ? 10 : 16);
+function drawLanes(sec, A, order, sel, filter) {
+  sec.querySelector('svg.lanes')?.remove();
+  if (filter === 'power') { sec.style.paddingRight = ''; return; }
+  const at = new Map(order.map((id, i) => [id, i]));
+  const groups = new Map();
+  for (const l of A.all) {
+    if (l.kind === 'power' || !at.has(l.from) || !at.has(l.to)) continue;
+    const k = l.from + '|' + l.kind + (l.kind === 'eth' && l.poe ? 'p' : '') + (edgeStyle(l).dash ? 'd' : '');
+    (groups.get(k) || groups.set(k, { from: l.from, ls: [] }).get(k)).ls.push(l);
+  }
+  const G = [...groups.values()].map(g => { const ix = [g.from, ...g.ls.map(l => l.to)].map(id => at.get(id)); return { ...g, lo: Math.min(...ix), hi: Math.max(...ix) }; });
+  G.sort((a, b) => (a.hi - a.lo) - (b.hi - b.lo) || a.lo - b.lo);
+  const cols = [];
+  for (const g of G) { let k = cols.findIndex(c => c.every(o => g.hi < o.lo || g.lo > o.hi)); if (k < 0) { k = cols.length; cols.push([]); } cols[k].push(g); g.k = k; }
+  const lw = LANE();
+  sec.style.paddingRight = cols.length ? `${18 + cols.length * lw}px` : '';
+  if (!G.length) return;
+  const box = sec.getBoundingClientRect(), rect = new Map();
+  for (const c of sec.querySelectorAll('.tr-card[data-id]')) { const r = c.getBoundingClientRect(); rect.set(c.dataset.id, { x: r.right - box.left, top: r.top - box.top, bot: r.bottom - box.top }); }
+  const right = Math.max(...[...rect.values()].map(r => r.x));
+  // Several cables meeting one card edge are spread out a little.
+  const ins = new Map(), outs = new Map(), slot = (m, id) => { const n = m.get(id) || 0; m.set(id, n + 1); return n * 7; };
+  const NS = 'http://www.w3.org/2000/svg';
+  let back = '', front = '';
+  const bg = getComputedStyle(sec).getPropertyValue('--pane').trim() || getComputedStyle(document.body).backgroundColor;
+  for (const g of G) {
+    const s = rect.get(g.from); if (!s) continue;
+    const x = right + 12 + g.k * lw, st = edgeStyle(g.ls[0]);
+    const touches = sel && (A.N.get(g.from) && [g.from, ...g.ls.map(l => l.to)].some(id => owner(A.N.get(id)) === sel));
+    const op = sel && !touches ? 0.28 : 1, w = Math.min(st.width, 2.6) + (touches ? 0.8 : 0);
+    const dash = st.dash ? ` stroke-dasharray="${st.dash}"` : '';
+    const sy = s.bot - 9 - slot(outs, g.from), ys = [sy];
+    let stubs = `<path d="M${s.x} ${sy}H${x}"/>`;
+    let heads = `<circle cx="${s.x + 1}" cy="${sy}" r="3.2" fill="${st.color}" stroke="none"/>`;
+    for (const l of g.ls) {
+      const t = rect.get(l.to); if (!t) continue;
+      const ty = t.top + 13 + slot(ins, l.to); ys.push(ty);
+      stubs += `<path d="M${x} ${ty}H${t.x + 6}"/>`;
+      heads += `<path d="M${t.x + 1} ${ty}l6 -4v8z" fill="${st.color}" stroke="none"/>`;
+    }
+    const vy = `<path d="M${x} ${Math.min(...ys)}V${Math.max(...ys)}"/>`;
+    back += `<g opacity="${op}" fill="none" stroke="${st.color}" stroke-width="${w}"${dash}>${vy}</g>`;
+    // Horizontal stubs bridge over other lanes: a gap in the background colour under each.
+    front += `<g opacity="${op}"><g fill="none" stroke="${bg}" stroke-width="${w + 4}">${stubs}</g><g fill="none" stroke="${st.color}" stroke-width="${w}" stroke-linecap="round"${dash}>${stubs}</g>${heads}</g>`;
+  }
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('class', 'lanes'); svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('width', box.width); svg.setAttribute('height', box.height);
+  svg.innerHTML = back + front;
+  sec.appendChild(svg);
 }
 
-let jump = null;
+let ro = null;
 export function renderTrees(el, build, { sel = null, filter = 'all', onPick = () => {} } = {}) {
-  const A = analyze(build, filter);
+  const A = analyze(build, 'all');
   if (!A.ids.size) { el.innerHTML = `<p class="wempty">${A.all.length ? `No ${filter} cables yet.` : 'No cables yet. Select a device and add one under Cables.'}</p>`; return; }
   const P = new Map([...A.ids].map(id => [id, A.parentOf(id)]));
   const kids = new Map();
@@ -102,21 +145,18 @@ export function renderTrees(el, build, { sel = null, filter = 'all', onPick = ()
   // Port order, except the internet's way in (a modem or ONT) comes first, so the tree starts where the network does.
   const inet = id => { const n = A.N.get(id); return n.kind === 'off' && n.ref.kind === 'modem' ? 1 : 0; };
   for (const [p, ls] of kids) ls.sort((a, b) => inet(b.to) - inet(a.to) || A.portIdx(p, a.fp) - A.portIdx(p, b.fp));
-  const seen = new Set();
-  // Cables out of a device to something that hangs elsewhere (powered by something else): shown as links under it.
-  const refsOf = id => (A.out.get(id) || []).filter(x => A.ids.has(x.to) && P.get(x.to) !== x).sort((a, b) => A.portIdx(id, a.fp) - A.portIdx(id, b.fp));
-  const ref = x => {
-    const n = A.N.get(x.to), st = edgeStyle(x), up = P.get(x.to), pn = up && A.N.get(up.from);
-    return `<li class="tref${x.planned ? ' tplan' : ''}${st.dash && !x.planned ? ' tdot' : ''}" style="--c:${st.color}"><div class="tr-row"><span class="tr-via" style="--c:${st.color}">${esc(x.fp || 'any port')} <em>${how(A, x)}</em>${x.planned ? ' <em>planned</em>' : ''}</span>`
-      + `<button type="button" class="tr-ref${owner(n) === sel ? ' sel' : ''}" data-pick="${esc(owner(n))}" data-jump="${esc(x.to)}" style="--t:${n.tint}" title="Go to ${esc(n.name)}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${n.icon}"/></svg><b>${esc(n.name)}</b>${x.tp ? `<em>on ${esc(x.tp)}</em>` : ''}${pn ? `<small>${up.kind === 'power' ? 'powered by' : up.kind === 'eth' && up.poe ? 'PoE from' : up.kind === 'usb' ? 'USB power from' : 'under'} ${esc(pn.name)}${up.fp ? ' · ' + esc(up.fp) : ''} ↗</small>` : ''}</button></div></li>`;
-  };
+  const seen = new Set(), order = [];
+  const hasData = id => [...(A.inc.get(id) || []), ...(A.out.get(id) || [])].some(l => l.kind !== 'power');
+  const hasPower = id => [...(A.inc.get(id) || []), ...(A.out.get(id) || [])].some(carries);
   const li = (id, l) => {
-    if (seen.has(id)) return ''; seen.add(id);
-    const ks = kids.get(id) || [], rs = refsOf(id), skip = new Set([l, ...ks, ...rs].filter(Boolean));
-    const sub = [...ks.map(k => ({ l: k, h: () => li(k.to, k) })), ...rs.map(r => ({ l: r, h: () => ref(r) }))].sort((a, b) => A.portIdx(id, a.l.fp) - A.portIdx(id, b.l.fp) || inet(b.l.to) - inet(a.l.to));
+    if (seen.has(id)) return ''; seen.add(id); order.push(id);
+    const ks = kids.get(id) || [];
     const st = l && edgeStyle(l);
     const input = l ? `<span class="tr-via" style="--c:${st.color}">${esc(l.fp || 'any port')} <em>${how(A, l)}</em>${backupTag(A, l)}${l.planned ? ' <em>planned</em>' : ''}</span>` : '';
-    return `<li${st ? ` class="${l.planned ? 'tplan' : ''}${st.dash && !l.planned ? ' tdot' : ''}" style="--c:${st.color}"` : ''}><div class="tr-row">${card(build, A, id, sel, { input, lines: otherLines(A, id, skip) })}</div>${sub.length ? `<ul>${sub.map(x => x.h()).join('')}</ul>` : ''}</li>`;
+    // Data cables into this card that aren't the line it hangs from: the source port, in the lane's colour.
+    const din = (A.inc.get(id) || []).filter(x => x.kind !== 'power' && x !== l).map(x => `<span class="tr-din" style="--c:${edgeStyle(x).color}">${esc(x.fp || 'any port')} <em>${how(A, x)}</em></span>`).join('');
+    const fade = (filter === 'data' && !hasData(id)) || (filter === 'power' && !hasPower(id));
+    return `<li class="${l && carries(l) ? 'tpow' : 'tnone'}${l?.planned ? ' tplan' : ''}${st?.dash && !l.planned ? ' tdot' : ''}${fade ? ' tfade' : ''}"${st ? ` style="--c:${st.color}"` : ''}><div class="tr-row">${card(build, A, id, sel, { input, din })}</div>${ks.length ? `<ul>${ks.map(k => li(k.to, k)).join('')}</ul>` : ''}</li>`;
   };
   // Wall outlet first, then anything else at the top (a modem with no power listed), biggest trees first.
   const roots = [...A.ids].filter(id => !P.get(id) || !A.ids.has(P.get(id).from));
@@ -124,7 +164,10 @@ export function renderTrees(el, build, { sel = null, filter = 'all', onPick = ()
   roots.sort((a, b) => head(a) - head(b) || (kids.get(b)?.length || 0) - (kids.get(a)?.length || 0));
   let body = roots.map(r => li(r, P.get(r))).join('');
   for (const id of A.ids) if (!seen.has(id)) body += li(id, null); // anything caught in a loop
-  el.innerHTML = `<div class="trees"><section class="tp"><ul class="tr">${body}</ul></section></div>`;
-  if (jump) { const c = el.querySelector(`.tr-card[data-id="${CSS.escape(jump)}"]`); jump = null; if (c) { c.scrollIntoView({ block: 'center', behavior: 'smooth' }); c.classList.add('flash'); } }
-  el.onclick = e => { const c = e.target.closest('[data-pick]'); if (!c) return; jump = c.dataset.jump || null; onPick(c.dataset.pick); };
+  el.innerHTML = `<div class="trees f-${filter}"><section class="tp"><ul class="tr">${body}</ul></section></div>`;
+  const sec = el.querySelector('.tp');
+  const draw = () => drawLanes(sec, A, order, sel, filter);
+  draw(); requestAnimationFrame(draw);
+  ro?.disconnect(); ro = new ResizeObserver(() => requestAnimationFrame(draw)); ro.observe(el.querySelector('.trees'));
+  el.onclick = e => { const c = e.target.closest('[data-pick]'); if (c) onPick(c.dataset.pick); };
 }

@@ -29,6 +29,7 @@ export function renderLegend(el, build, { mode = '3d', filter = 'all' } = {}) {
     const keyOf = l => (l.kind === 'eth' ? (l.poe ? 'poe' : 'eth') : l.kind === 'usb' ? (l.bus !== false ? 'usbp' : 'usbd') : l.kind);
     const have = new Set(shown.map(keyOf));
     const pill = (t, c) => `<b class="lgp" style="background:${c}">${t}</b>`;
+    if (filter === 'all') row('sides', '<i class="lgsides"><b></b><b></b></i>', 'Left: power · Right: data (dot → arrow)');
     for (const k of order) if (have.has(k)) {
       const st = edgeStyle({ kind: k === 'poe' || k === 'eth' ? 'eth' : k.startsWith('usb') ? 'usb' : k, poe: k === 'poe', bus: k !== 'usbd' });
       const label = { power: 'Power', poe: 'Ethernet', eth: 'Ethernet', usbp: 'USB', usbd: 'USB, data only', video: 'HDMI / DP', other: 'Other' }[k];

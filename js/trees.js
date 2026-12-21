@@ -97,7 +97,9 @@ export function renderTrees(el, build, { sel = null, filter = 'all', onPick = ()
   const P = new Map([...A.ids].map(id => [id, A.parentOf(id)]));
   const kids = new Map();
   for (const [id, l] of P) if (l && A.ids.has(l.from)) (kids.get(l.from) || kids.set(l.from, []).get(l.from)).push(l);
-  for (const [p, ls] of kids) ls.sort((a, b) => A.portIdx(p, a.fp) - A.portIdx(p, b.fp));
+  // Port order, except the internet's way in (a modem or ONT) comes first, so the tree starts where the network does.
+  const inet = id => { const n = A.N.get(id); return n.kind === 'off' && n.ref.kind === 'modem' ? 1 : 0; };
+  for (const [p, ls] of kids) ls.sort((a, b) => inet(b.to) - inet(a.to) || A.portIdx(p, a.fp) - A.portIdx(p, b.fp));
   const seen = new Set();
   const li = (id, l) => {
     if (seen.has(id)) return ''; seen.add(id);

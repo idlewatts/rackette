@@ -179,7 +179,7 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
       const A = portMap.get(run.from), B = portMap.get(run.to);
       if (!A?.ports.length || !B?.ports.length) continue;
       for (let i = 0; i < run.n; i++) {
-        const pa = A.ports[i], pb = B.ports[run.toStart + i]; if (!pa || !pb) continue;
+        const pa = A.ports[(run.fromStart || 0) + i], pb = B.ports[run.toStart + i]; if (!pa || !pb) continue;
         const a = at(A, pa), z = at(B, pb), col = run.color === 'rainbow' ? RAINBOW[i % RAINBOW.length] : CABLE_COLORS[run.color] || CABLE_COLORS.blue;
         const out = 14 + (i % 3) * 3, dy = Math.abs(a.y - z.y), sag = 8 + Math.abs(a.x - z.x) * 0.06;
         const pts = [a.clone().setZ(17), a.clone().setZ(17 + out * 0.5),

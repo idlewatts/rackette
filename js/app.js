@@ -423,6 +423,7 @@ function typeSection(it) {
       return field('Ports', stepper('opts.ports', o.ports, 'Keystone ports'))
         + field('Patched to', `<select data-k="opts.to" aria-label="Switch these ports run to"><option value="auto"${(o.to || 'auto') === 'auto' ? ' selected' : ''}>Nearest switch</option><option value="none"${o.to === 'none' ? ' selected' : ''}>No cables</option>${sws.map(s => `<option value="${s.id}"${o.to === s.id ? ' selected' : ''}>${esc(rangeLabel(build, s))} · ${esc(s.name || 'Switch')}</option>`).join('')}</select>`)
         + (o.to !== 'none' ? field('Cabled', stepper('opts.cabled', o.cabled ?? o.ports, 'Cabled ports')) + field('Cable', `<div class="sw">${Object.entries(CABLE_COLORS).map(([k, c]) => `<button type="button" data-seg="opts.cable" data-v="${k}" title="${k}" aria-label="${k}" style="background:${c}" class="${(o.cable || 'blue') === k ? 'on' : ''}"></button>`).join('')}<button type="button" data-seg="opts.cable" data-v="rainbow" title="rainbow" aria-label="rainbow" style="background:conic-gradient(#2f7fe0,#3fbf6f,#f2c230,#e8833a,#d9473f,#9b6bd6,#2f7fe0)" class="${o.cable === 'rainbow' ? 'on' : ''}"></button></div>`) : '')
+        + (o.to !== 'none' && sws.length > 1 ? field('Then to', `<select data-k="opts.to2" aria-label="Second switch the next ports run to"><option value=""${!o.to2 ? ' selected' : ''}>Nothing</option>${sws.filter(s => s.id !== o.to).map(s => `<option value="${s.id}"${o.to2 === s.id ? ' selected' : ''}>${esc(rangeLabel(build, s))} · ${esc(s.name || 'Switch')}</option>`).join('')}</select>`) + (o.to2 ? field('Cabled', stepper('opts.cabled2', o.cabled2 ?? 0, 'Ports cabled to the second switch')) : '') : '')
         + (o.to !== 'none' && !sws.length ? `<p class="note">Add a switch and cables run to it.</p>` : '')
         + `<p class="note">Show or hide cables under the 3D view.</p>`;
     },
@@ -709,7 +710,7 @@ function renderSummary() {
 const fitDepth = it => (it.contents.length ? Math.min(Math.round(Math.max(...contentsLayout(it).boxes.map(b => b.z + b.d / 2)) + 6), num(build.depth, 250)) : 0);
 function setPath(obj, path, v) { const k = path.split('.'); const last = k.pop(); let o = obj; for (const p of k) o = o[p]; o[last] = v; }
 function getPath(obj, path) { return path.split('.').reduce((o, p) => o?.[p], obj); }
-const NUMERIC = new Set(['opts.cabled', 'opts.thick', 'depth', 'opts.size', 'opts.ports', 'opts.sfp', 'opts.nodes', 'opts.outlets', 'opts.tb']);
+const NUMERIC = new Set(['opts.cabled', 'opts.cabled2', 'opts.thick', 'depth', 'opts.size', 'opts.ports', 'opts.sfp', 'opts.nodes', 'opts.outlets', 'opts.tb']);
 const NUM_OFF = new Set(['w', 'h', 'd', 'dist']);
 
 $('#insp').addEventListener('input', e => {
@@ -789,7 +790,7 @@ $('#insp').addEventListener('change', e => {
   if (k === 'h') return moveTo(it, it.u, Math.round(num(t.value, it.h)));
   if (t.type === 'checkbox') return change(() => setPath(it, k, t.checked));
   if (k === 'color') return change(() => { it.color = t.value; });
-  if (k === 'opts.to') return renderInsp();
+  if (k === 'opts.to' || k === 'opts.to2') return renderInsp();
   if (t.dataset.c === 'name' || NUMERIC.has(k) || ['w', 'h', 'd'].includes(t.dataset.c)) renderInsp(); // refresh warnings
 });
 const fromLabel = n => (build.numbering === 'top' ? build.units - n + 1 : n);
@@ -845,7 +846,7 @@ $('#insp').addEventListener('click', async e => {
     if (k === 'r.units') return setUnits(build.units + d);
     if (k === 'u') return moveTo(it, it.u + (build.numbering === 'top' ? -d : d), it.h);
     if (k === 'h') return moveTo(it, it.u, it.h + d);
-    const lim = { 'opts.cabled': [0, 48], 'opts.ports': [0, 48], 'opts.sfp': [0, 8], 'opts.nodes': [1, 12], 'opts.outlets': [1, 12] }[k] || [0, 99];
+    const lim = { 'opts.cabled': [0, 48], 'opts.cabled2': [0, 48], 'opts.ports': [0, 48], 'opts.sfp': [0, 8], 'opts.nodes': [1, 12], 'opts.outlets': [1, 12] }[k] || [0, 99];
     return change(() => setPath(it, k, clamp(num(getPath(it, k)) + d, ...lim)));
   }
   if (b.dataset.seg) {

@@ -173,8 +173,9 @@ export function reorder(b, id, u, dir = 0) {
   return out;
 }
 
-// Patch cables: each patch panel's first N ports run to a switch's ports in order. Several panels on one
-// switch take its ports one after another. Returns [{ from, to, n, fromStart, toStart, color }].
+// Patch cables: each patch panel's first N ports run to a switch's ports in order; optionally the next ports run on
+// to a second switch (a panel in the middle feeding the switches above and below it). Several panels on one switch
+// take its ports one after another. Returns [{ from, to, n, fromStart, toStart, color }].
 export const CABLE_COLORS = { blue: '#2f7fe0', yellow: '#f2c230', grey: '#9aa1a8', black: '#25272a', white: '#e9e9e6', green: '#3fbf6f', red: '#d9473f' };
 export function cablePlan(b) {
   const switches = b.items.filter(i => i.type === 'network' && num(i.opts.ports) > 0 && i.u + i.h - 1 <= b.units);
@@ -183,12 +184,18 @@ export function cablePlan(b) {
     const to = p.opts.to || 'auto';
     if (to === 'none' || !switches.length) continue;
     const sw = to === 'auto' ? [...switches].sort((a, z) => Math.abs(a.u - p.u) - Math.abs(z.u - p.u))[0] : switches.find(s => s.id === to);
-    if (!sw) continue;
-    const start = used.get(sw.id) || 0;
-    const n = Math.max(0, Math.min(Math.round(num(p.opts.cabled, num(p.opts.ports))), num(p.opts.ports), num(sw.opts.ports) - start));
-    if (!n) continue;
-    used.set(sw.id, start + n);
-    out.push({ from: p.id, to: sw.id, n, toStart: start, color: p.opts.cable || 'blue' });
+    let from = 0;
+    const run = (s, want, color) => {
+      if (!s) return;
+      const start = used.get(s.id) || 0;
+      const n = Math.max(0, Math.min(Math.round(want), num(p.opts.ports) - from, num(s.opts.ports) - start));
+      if (!n) return;
+      used.set(s.id, start + n);
+      out.push({ from: p.id, to: s.id, n, fromStart: from, toStart: start, color });
+      from += n;
+    };
+    run(sw, num(p.opts.cabled, num(p.opts.ports)), p.opts.cable || 'blue');
+    if (p.opts.to2 && p.opts.to2 !== sw?.id) run(switches.find(s => s.id === p.opts.to2), num(p.opts.cabled2), p.opts.cable2 || p.opts.cable || 'blue');
   }
   return out;
 }

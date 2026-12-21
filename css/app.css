@@ -292,3 +292,8 @@ dialog .row{justify-content:flex-end}
 .tr-ln{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tr-ln i{display:inline-block;width:12px;height:0;border-top:2px dashed var(--c);vertical-align:3px;margin-right:5px}
 .tr-ln b{color:var(--ink);font-weight:600}.tr-ln em{font-style:normal;opacity:.8}
 /* flow */
+/* planned (not bought yet) */
+.unit.plan,.offr.plan{opacity:.55;border-style:dashed}
+.bom tr.plan td{color:var(--mut)}.bom em.pl,.tr-pl{font-style:normal;font-size:10.5px;padding:0 5px;border-radius:4px;border:1px dashed var(--mut);color:var(--mut)}
+.tr-card.plan{opacity:.6;border-style:dashed}
+.lgb.lgplan{background:transparent;border:1.5px dashed var(--mut)}

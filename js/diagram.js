@@ -36,7 +36,7 @@ export function renderLegend(el, build, { mode = '3d', filter = 'all' } = {}) {
     }
     for (const k of ['battery', 'surge']) if (shown.some(l => l.kind === 'power' && outletBackup(N.get(l.from), l.fp) === k))
       row('ups-' + k, swatch(C.power), (k === 'battery' ? 'UPS battery outlet' : 'UPS surge-only outlet') + ' ' + pill(...BACKUP[k]));
-    if (shown.some(l => l.planned)) row('planned', swatch('currentColor', 2, '7 5'), 'Planned (not bought yet)');
+    if (shown.some(l => l.planned)) row('planned', swatch('currentColor', 2, '7 5'), 'Planned cable (not bought yet)');
     if (build.items.some(i => ['network', 'patch', 'power', 'ups'].includes(i.type)) || (build.off || []).some(o => ['router', 'modem', 'ups', 'outlet', 'hub'].includes(o.kind)))
       row('ports', '<i class="lgport"><b class="u"></b><b></b><b></b></i>', 'Ports: filled = in use (cable colour), hollow = free');
   } else {
@@ -46,11 +46,13 @@ export function renderLegend(el, build, { mode = '3d', filter = 'all' } = {}) {
       const c = linkColor(l), custom = l.color && l.color !== KINDS[k].color;
       row(k + c, swatch(c, 4), KINDS[k].label + (k === 'eth' && l.poe && !custom ? ' (incl. PoE)' : '') + (custom ? ' · custom colour' : ''));
     }
-    if (shown.some(l => l.planned)) row('planned', swatch('currentColor', 4, '', 0.42), 'Planned (faded)');
+    if (shown.some(l => l.planned)) row('planned', swatch('currentColor', 4, '', 0.42), 'Planned cable (faded)');
     const plugs = new Set(shown.map(l => plugOf(l, N)).filter(Boolean));
     if (plugs.has('brick')) row('brick', '<i class="lgb" style="background:#3a3d43"></i>', 'Power brick');
     if (plugs.has('charger')) row('charger', '<i class="lgb" style="background:#e4e4e0"></i>', 'USB charger');
   }
+  if (build.items.some(i => i.planned || i.contents.some(c => c.planned)) || (build.off || []).some(o => o.planned))
+    row('pdev', '<i class="lgb lgplan"></i>', mode === 'wiring' ? 'Planned device (faded, dashed)' : 'Planned device (see-through)');
   el.hidden = !rows.length;
   el.querySelector('ul').innerHTML = rows.join('');
 }

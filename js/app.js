@@ -175,10 +175,10 @@ function renderSlots() {
   for (const it of build.items) {
     if (it.u + it.h - 1 > build.units) continue;
     const T = TYPES[it.type], top = build.units - (it.u + it.h - 1) + 1;
-    const sub = [rangeLabel(build, it), (it.name ? T.label : '') + (it.sub ? (it.name ? ' • ' : '') + it.sub : ''), it.type === 'storage' ? `${driveLayout(it).count} drives` : '', it.type === 'fan' ? `${fanLayout(it).count} × ${it.opts.size} mm` : '', it.contents.length && canHold(it.type) ? `${it.contents.length} behind` : ''].filter(Boolean).join(' · ');
+    const sub = [rangeLabel(build, it), it.planned ? 'planned' : '', (it.name ? T.label : '') + (it.sub ? (it.name ? ' • ' : '') + it.sub : ''), it.type === 'storage' ? `${driveLayout(it).count} drives` : '', it.type === 'fan' ? `${fanLayout(it).count} × ${it.opts.size} mm` : '', it.contents.length && canHold(it.type) ? `${it.contents.length} behind` : ''].filter(Boolean).join(' · ');
     const wl = [...itemWarnings(it), ...(ww.get(it.id) || []), ...it.contents.flatMap(c => ww.get(c.id) || [])];
     const warn = wl.length ? `<svg class="warn" viewBox="0 0 24 24" role="img" aria-label="${esc(wl.join('; '))}"><title>${esc(wl.join('\n'))}</title><path d="M12 3 2 21h20zM12 10v5M12 18h.01"/></svg>` : '';
-    rows.push(`<div class="unit${it.id === sel ? ' sel' : ''}" role="button" tabindex="0" data-id="${it.id}" style="grid-row:${top}/span ${it.h};--t:${T.tint}">
+    rows.push(`<div class="unit${it.id === sel ? ' sel' : ''}${it.planned ? ' plan' : ''}" role="button" tabindex="0" data-id="${it.id}" style="grid-row:${top}/span ${it.h};--t:${T.tint}">
       ${icon(T.icon)}<span class="tx"><b>${esc(it.name || T.label)}</b>${it.h > 1 || true ? `<small>${esc(sub)}</small>` : ''}</span>
       ${warn}${it.img && photoUrl(it.img) && it.h > 1 ? `<img class="th" alt="" src="${photoUrl(it.img)}">` : ''}</div>`);
   }
@@ -186,7 +186,7 @@ function renderSlots() {
   el.innerHTML = rows.join('');
   $('#offlist').innerHTML = (build.off || []).map(o => {
     const K = OFF[o.kind] || OFF.device, w = WHERE.find(x => x[0] === o.where)?.[1] || '';
-    return `<div class="offr${o.id === sel ? ' sel' : ''}" role="button" tabindex="0" data-id="${o.id}" style="--t:${K.tint}">${icon(K.icon)}<b>${esc(o.name || K.label)}${o.sub ? `<i class="osub"> • ${esc(o.sub)}</i>` : ''}</b><small>${esc(w)}${o.where === 'away' && num(o.dist) ? ' · ' + fmtM(num(o.dist)) : ''}</small>${ww.has(o.id) ? `<svg class="warn" viewBox="0 0 24 24" role="img" aria-label="${esc(ww.get(o.id).join('; '))}"><title>${esc(ww.get(o.id).join('\n'))}</title><path d="M12 3 2 21h20zM12 10v5M12 18h.01"/></svg>` : ''}</div>`;
+    return `<div class="offr${o.id === sel ? ' sel' : ''}${o.planned ? ' plan' : ''}" role="button" tabindex="0" data-id="${o.id}" style="--t:${K.tint}">${icon(K.icon)}<b>${esc(o.name || K.label)}${o.sub ? `<i class="osub"> • ${esc(o.sub)}</i>` : ''}</b><small>${esc(w)}${o.where === 'away' && num(o.dist) ? ' · ' + fmtM(num(o.dist)) : ''}</small>${ww.has(o.id) ? `<svg class="warn" viewBox="0 0 24 24" role="img" aria-label="${esc(ww.get(o.id).join('; '))}"><title>${esc(ww.get(o.id).join('\n'))}</title><path d="M12 3 2 21h20zM12 10v5M12 18h.01"/></svg>` : ''}</div>`;
   }).join('') || '<p class="note" style="margin:0;padding:2px 2px 6px">Wall outlet, UPS, modem, USB radios, cameras…</p>';
 }
 // Triangles in the rack list: real problems only. A device with no power cable yet is just a rack still being wired.
@@ -365,6 +365,7 @@ function renderInsp() {
     ${canHold(it.type) ? contentsSection(it) : ''}
     ${cablesSection(ids, it.contents.length && canHold(it.type) ? it.contents[0].id : it.id)}
     <div class="sec"><h3>Cost & power</h3>
+      ${field('Status', `<div class="segi" role="group" aria-label="Owned or planned"><button type="button" data-own="item" data-v="0" class="${it.planned ? '' : 'on'}" aria-pressed="${!it.planned}">Owned</button><button type="button" data-own="item" data-v="1" class="${it.planned ? 'on' : ''}" aria-pressed="${!!it.planned}">Planned</button></div>`)}
       <div class="f2">${field('Price $', `<input type="number" data-k="price" value="${esc(it.price)}" min="0" step="1" aria-label="Price">`)}${field('Watts', `<input type="number" data-k="watts" value="${esc(it.watts)}" min="0" step="1" aria-label="Watts">`)}</div>
       ${it.type === 'power' || it.type === 'ups' ? '' : field('Power in', seg('psu', it.psu || '', ADAPTERS))}
       ${field('Notes', `<textarea data-k="notes" rows="2" aria-label="Notes">${esc(it.notes)}</textarea>`)}
@@ -504,6 +505,7 @@ function contentsSection(it) {
       <div class="bt">${swatches('c.color', c.color, COLORS)}<span class="sp"></span>
         ${c.img && photoUrl(c.img) ? `<img alt="" src="${photoUrl(c.img)}">` : ''}<button class="btn sm" data-cact="photo">${c.img ? 'Photo ✓' : 'Photo'}</button><button class="btn sm" data-cact="model" title="Attach an STL or 3MF">${c.model ? 'Model ✓' : 'STL/3MF'}</button></div>
       ${c.model ? `<div class="bt" style="margin-top:6px"><span class="note" style="margin:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.model.name)}</span><button class="btn sm" data-cact="crot" data-ax="0">↻X</button><button class="btn sm" data-cact="crot" data-ax="1">↻Y</button><button class="btn sm" data-cact="crot" data-ax="2">↻Z</button><button class="btn sm bad" data-cact="cunmodel" aria-label="Remove model">✕</button></div>` : ''}
+      <div class="segi" role="group" aria-label="Owned or planned" style="margin-top:6px"><button type="button" data-own="c${i}" data-v="0" class="${c.planned ? '' : 'on'}">Owned</button><button type="button" data-own="c${i}" data-v="1" class="${c.planned ? 'on' : ''}">Planned</button></div>
       <div class="f2" style="margin-top:6px"><input type="number" data-c="price" value="${esc(c.price)}" placeholder="Price $" aria-label="Price"><input type="number" data-c="watts" value="${esc(c.watts)}" placeholder="Watts" aria-label="Watts"></div>
       <div class="segi" role="group" aria-label="Power in" style="margin-top:6px">${ADAPTERS.map(([v, l]) => `<button type="button" data-seg="c.psu" data-v="${v}" class="${(c.psu || '') === v ? 'on' : ''}" aria-pressed="${(c.psu || '') === v}">${l}</button>`).join('')}</div>
     </div>`).join('');
@@ -612,6 +614,7 @@ function renderOff(o) {
     </div>
     ${cablesSection(new Set([o.id]), o.id)}
     <div class="sec"><h3>Cost & power</h3>
+      ${field('Status', `<div class="segi" role="group" aria-label="Owned or planned"><button type="button" data-own="off" data-v="0" class="${o.planned ? '' : 'on'}" aria-pressed="${!o.planned}">Owned</button><button type="button" data-own="off" data-v="1" class="${o.planned ? 'on' : ''}" aria-pressed="${!!o.planned}">Planned</button></div>`)}
       <div class="f2">${field('Price $', `<input type="number" data-o="price" value="${esc(o.price)}" min="0" step="1" aria-label="Price">`)}${field('Watts', `<input type="number" data-o="watts" value="${esc(o.watts)}" min="0" step="0.5" aria-label="Watts">`)}</div>
       ${supplies ? '' : field('Power in', `<div class="segi" role="group">${ADAPTERS.map(([v, l]) => `<button type="button" data-oseg="psu" data-v="${v}" class="${(o.psu || '') === v ? 'on' : ''}" aria-pressed="${(o.psu || '') === v}">${l}</button>`).join('')}</div>`)}
       ${field('Notes', `<textarea data-o="notes" rows="2" aria-label="Notes">${esc(o.notes)}</textarea>`)}
@@ -677,10 +680,10 @@ function renderSummary() {
   const rows = sorted.map(it => {
     const T = TYPES[it.type], url = isUrl(it.link) ? it.link.trim() : '';
     const name = esc(it.name || T.label), sub = canHold(it.type) ? it.contents : [];
-    return `<tr><td>${rangeLabel(build, it)}</td><td>${url ? `<a class="link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${name}</a>` : name}</td><td class="n">${money(num(it.price))}</td></tr>`
-      + sub.map(c => `<tr class="sub"><td></td><td>↳ ${isUrl(c.link) ? `<a class="link" href="${esc(c.link.trim())}" target="_blank" rel="noopener noreferrer">${esc(c.name || 'Item')}</a>` : esc(c.name || 'Item')}</td><td class="n">${money(num(c.price))}</td></tr>`).join('');
+    return `<tr${it.planned ? ' class="plan"' : ''}><td>${rangeLabel(build, it)}</td><td>${url ? `<a class="link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${name}</a>` : name}${it.planned ? ' <em class="pl">planned</em>' : ''}</td><td class="n">${money(num(it.price))}</td></tr>`
+      + sub.map(c => `<tr class="sub${c.planned ? ' plan' : ''}"><td></td><td>↳ ${isUrl(c.link) ? `<a class="link" href="${esc(c.link.trim())}" target="_blank" rel="noopener noreferrer">${esc(c.name || 'Item')}</a>` : esc(c.name || 'Item')}${c.planned ? ' <em class="pl">planned</em>' : ''}</td><td class="n">${money(num(c.price))}</td></tr>`).join('');
   }).join('');
-  const offRows = (build.off || []).map(o => { const url = isUrl(o.link) ? o.link.trim() : '', name = esc(o.name || OFF[o.kind].label); return `<tr><td>off</td><td>${url ? `<a class="link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${name}</a>` : name}</td><td class="n">${money(num(o.price))}</td></tr>`; }).join('');
+  const offRows = (build.off || []).map(o => { const url = isUrl(o.link) ? o.link.trim() : '', name = esc(o.name || OFF[o.kind].label); return `<tr${o.planned ? ' class="plan"' : ''}><td>off</td><td>${url ? `<a class="link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${name}</a>` : name}${o.planned ? ' <em class="pl">planned</em>' : ''}</td><td class="n">${money(num(o.price))}</td></tr>`; }).join('');
   el.innerHTML = `
     <div class="ih"><h2 style="flex:1">This rack</h2><button class="btn sm" data-act="copy">Copy parts list</button></div>
     ${field('Name', `<input type="text" id="r-name" data-r="name" value="${esc(build.name)}">`, 'r-name')}
@@ -689,14 +692,14 @@ function renderSummary() {
     ${field('Sides', seg('r.sides', build.sides, [['glass', 'Glass'], ['open', 'Open']]))}
     ${field('U1 is', seg('r.numbering', build.numbering, [['bottom', 'Bottom'], ['top', 'Top']]))}
     <div class="sec"><h3>Totals</h3>
-      <div class="stats"><span><b>${s.used}</b>/${build.units}U used</span>${s.drives ? `<span><b>${s.drives}</b> drives${s.tb ? ` · <b>${s.tb}</b> TB raw` : ''}</span>` : ''}${s.fans ? `<span><b>${s.fans}</b> fans</span>` : ''}${s.watts ? `<span><b>${s.watts}</b> W</span>` : ''}${s.price ? `<span><b>${money(s.price)}</b></span>` : ''}</div>
+      <div class="stats"><span><b>${s.used}</b>/${build.units}U used</span>${s.drives ? `<span><b>${s.drives}</b> drives${s.tb ? ` · <b>${s.tb}</b> TB raw` : ''}</span>` : ''}${s.fans ? `<span><b>${s.fans}</b> fans</span>` : ''}${s.watts ? `<span><b>${s.watts}</b> W</span>` : ''}${s.price && s.toBuy ? `<span>owned <b>${money(s.owned)}</b></span><span>to buy <b>${money(s.toBuy)}</b></span>` : s.price ? `<span><b>${money(s.price)}</b></span>` : ''}</div>
       ${s.back ? `<p class="note"><b>Rear needs:</b> ${esc(s.back)}</p>` : ''}${s.front ? `<p class="note"><b>Front I/O:</b> ${esc(s.front)}</p>` : ''}
     </div>
     ${powerSection()}${networkSection()}
     ${(() => { const c = cableBuy(); return c.length ? `<div class="sec"><h3>Cables to buy</h3>${c.map(x => `<p class="note">${esc(x.text)}</p>`).join('')}<p class="note">Lengths are estimates from the 3D layout plus slack, rounded up to common sizes.</p></div>` : ''; })()}
     ${(() => { const w = wiringWarnings(build).filter(x => !/no power cable/.test(x.s)); return w.length ? `<div class="sec">${w.map(x => `<p class="note w">${esc(x.s)}</p>`).join('')}</div>` : ''; })()}
     <div class="sec"><h3>Parts</h3>
-      ${rows || offRows ? `<table class="bom"><tbody>${rows}${offRows}</tbody>${s.price ? `<tfoot><tr><td></td><td>Total</td><td class="n">${money(s.price)}</td></tr></tfoot>` : ''}</table>` : `<p class="note">Empty rack. Click a slot on the left or + Add.</p>`}
+      ${rows || offRows ? `<table class="bom"><tbody>${rows}${offRows}</tbody>${s.price ? `<tfoot>${s.toBuy ? `<tr><td></td><td>Owned</td><td class="n">${money(s.owned)}</td></tr><tr><td></td><td>To buy</td><td class="n">${money(s.toBuy)}</td></tr>` : ''}<tr><td></td><td>Total</td><td class="n">${money(s.price)}</td></tr></tfoot>` : ''}</table>` : `<p class="note">Empty rack. Click a slot on the left or + Add.</p>`}
     </div>
     <p class="note" style="margin-top:14px">Click a unit to edit it. Paste a product link into Item, and paste or drop a photo onto a unit. ${store.persistent() ? 'Racks are saved in this browser.' : 'This browser blocks storage, so use Share or Export to keep your rack.'}</p>`;
 }
@@ -806,6 +809,12 @@ function setUnits(n) {
   change(() => { build.units = n; }, { insp: !sel });
 }
 
+$('#insp').addEventListener('click', e => {
+  const b = e.target.closest('[data-own]'); if (!b) return;
+  const v = b.dataset.v === '1', w = b.dataset.own, it = find(sel), o = findOff(sel);
+  const obj = w === 'item' ? it : w === 'off' ? o : it?.contents[+w.slice(1)];
+  if (obj) change(() => { obj.planned = v; });
+});
 $('#insp').addEventListener('click', e => {
   const c = e.target.closest('[data-bat]'); if (!c) return;
   const n = nodes(build).get(sel), B = batteryOf(n); if (!B) return;
@@ -929,18 +938,18 @@ function partsText() {
   const s = stats(build), out = [`${build.name} (${build.units}U, 10-inch rack)`];
   for (const it of [...build.items].sort((a, b) => b.u - a.u)) {
     const T = TYPES[it.type];
-    out.push(`${rangeLabel(build, it)}  ${it.name || T.label}${num(it.price) ? ` · ${money(num(it.price))}` : ''}${isUrl(it.link) ? ` · ${it.link.trim()}` : ''}`);
+    out.push(`${rangeLabel(build, it)}  ${it.name || T.label}${it.planned ? ' (planned)' : ''}${num(it.price) ? ` · ${money(num(it.price))}` : ''}${isUrl(it.link) ? ` · ${it.link.trim()}` : ''}`);
     if (it.type === 'fan') { const L = fanLayout(it); out.push(`      ${L.count}× ${it.opts.size} mm fan (${it.opts.airflow === 'in' ? 'intake' : 'exhaust'})`); }
     if (it.type === 'storage') { const L = driveLayout(it); out.push(`      ${L.count}× ${DRIVES[it.opts.drive].name}${num(it.opts.tb) ? ` ${num(it.opts.tb)} TB` : ''}`); }
-    if (canHold(it.type)) for (const c of it.contents) out.push(`      ↳ ${c.name || 'Item'}${num(c.price) ? ` · ${money(num(c.price))}` : ''}${isUrl(c.link) ? ` · ${c.link.trim()}` : ''}`);
+    if (canHold(it.type)) for (const c of it.contents) out.push(`      ↳ ${c.name || 'Item'}${c.planned ? ' (planned)' : ''}${num(c.price) ? ` · ${money(num(c.price))}` : ''}${isUrl(c.link) ? ` · ${c.link.trim()}` : ''}`);
   }
   if (build.off?.length) {
     out.push('Off the rack');
-    for (const o of build.off) out.push(`      ${o.name || OFF[o.kind].label}${num(o.price) ? ` · ${money(num(o.price))}` : ''}${isUrl(o.link) ? ` · ${o.link.trim()}` : ''}`);
+    for (const o of build.off) out.push(`      ${o.name || OFF[o.kind].label}${o.planned ? ' (planned)' : ''}${num(o.price) ? ` · ${money(num(o.price))}` : ''}${isUrl(o.link) ? ` · ${o.link.trim()}` : ''}`);
   }
   const cb = cableBuy();
   if (cb.length) { out.push('Cables'); for (const c of cb) out.push('      ' + c.text); }
-  out.push(`${s.used}/${build.units}U used${s.watts ? ` · ${s.watts} W` : ''}${s.price ? ` · ${money(s.price)}` : ''}`);
+  out.push(`${s.used}/${build.units}U used${s.watts ? ` · ${s.watts} W` : ''}${s.price ? ` · ${money(s.price)}${s.toBuy ? ` (owned ${money(s.owned)}, to buy ${money(s.toBuy)})` : ''}` : ''}`);
   if (s.back) out.push(`Rear: ${s.back}`);
   return out.join('\n');
 }

@@ -156,6 +156,16 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
       }
     }
     buildOff(b);
+    // Planned (not bought yet) units, shelf items and off-rack devices are drawn see-through.
+    const plan = new Set([...b.items.filter(i => i.planned), ...b.items.flatMap(i => i.contents || []).filter(c => c.planned), ...(b.off || []).filter(o => o.planned)].map(x => x.id));
+    if (plan.size) items.traverse(o => {
+      if (!o.isMesh) return;
+      let p = o, hit = plan.has(o.userData.content);
+      while (!hit && p) { hit = plan.has(p.userData?.id); p = p.parent; }
+      if (!hit) return;
+      const fade = m => { const c = m.clone(); c.transparent = true; c.opacity = Math.min(c.opacity ?? 1, 0.3); c.depthWrite = false; return c; };
+      o.material = Array.isArray(o.material) ? o.material.map(fade) : fade(o.material);
+    });
     if (state.wires !== 'off') { if (state.wires !== 'power') buildCables(b); buildLinks(b); }
     sweepTex();
   }

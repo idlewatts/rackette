@@ -71,11 +71,12 @@ function load(A, id) {
 
 function card(build, A, id, sel, { input = '', lines = '' } = {}) {
   const n = A.N.get(id), ws = A.warn.get(id) || [];
-  return `<button type="button" class="tr-card${n.kind === 'off' ? ' off' : ''}${owner(n) === sel ? ' sel' : ''}" data-pick="${esc(owner(n))}" style="--t:${n.tint}">
+  const planned = n.ref.planned || (n.kind === 'content' && n.unit.planned);
+  return `<button type="button" class="tr-card${n.kind === 'off' ? ' off' : ''}${planned ? ' plan' : ''}${owner(n) === sel ? ' sel' : ''}" data-pick="${esc(owner(n))}" style="--t:${n.tint}">
     <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${n.icon}"/></svg>
     <span class="tr-nm"><b>${esc(n.name)}</b><small>${esc(n.type)}${n.sub ? ' • ' + esc(n.sub) : ''}</small></span>
     <span class="tr-w">${W(A.T.draw.get(id) || n.watts)}</span>
-    <span class="tr-x">${input}<span class="tr-loc">${esc(locOf(build, n))}</span>${strip(A, id)}${load(A, id)}${ws.map(w => `<span class="tr-warn">${esc(w.replace(n.name + ': ', ''))}</span>`).join('')}</span>
+    <span class="tr-x">${input}${planned ? '<span class="tr-pl">planned</span>' : ''}<span class="tr-loc">${esc(locOf(build, n))}</span>${strip(A, id)}${load(A, id)}${ws.map(w => `<span class="tr-warn">${esc(w.replace(n.name + ': ', ''))}</span>`).join('')}</span>
     ${lines}</button>`;
 }
 // Cables a card lists besides the one it hangs under: "LAN ← UCG Ultra · RJ45 1", "USB data → WD Red DAS".

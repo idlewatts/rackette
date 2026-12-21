@@ -1,6 +1,6 @@
 // Cables between devices (power, network, USB, video) and the devices that sit off the rack.
 // A link runs from its source to the device it feeds: wall → UPS → device, router → switch → device, host → USB device.
-import { U, GAP, PANEL_W, INNER_W, TYPES, parsePorts, contentsLayout, canHold, holdFrom, num, clamp, uid, isRear } from './model.js';
+import { U, GAP, PANEL_W, INNER_W, TYPES, parsePorts, contentsLayout, canHold, holdFrom, num, clamp, uid, isRear, cablePlan } from './model.js';
 
 export const POST = 20, OUTER = INNER_W / 2 + POST, FLOOR = -12;
 
@@ -392,6 +392,10 @@ export function routes(b, frontPort = () => null) {
     if (!contentBoxes.has(it.id)) contentBoxes.set(it.id, contentsLayout(it).boxes);
     return contentBoxes.get(it.id).find(x => x.c.id === c.id);
   };
+  // A switch's front port patched from a keystone panel: the run lands on the back of that keystone instead,
+  // and the short patch cable on the front (drawn with the panel) does the rest. Key: switch id | port index.
+  const patched = new Map();
+  for (const r of cablePlan(b)) for (let i = 0; i < r.n; i++) patched.set(r.to + '|' + (r.toStart + i), { panel: r.from, idx: (r.fromStart || 0) + i });
   // Point where a device's cable leaves it, the way out, and the outward direction. A rear-mounted unit is
   // worked out as if it were on the front, then mirrored to the back; raw keeps the unmirrored anchor.
   const mir = p => [-p[0], p[1], -D - p[2]];
@@ -408,6 +412,13 @@ export function routes(b, frontPort = () => null) {
       const bx = boxOf(n);
       if (!bx) return { p: [0, y0 + hh / 2, -num(it.depth, 100)], nrm: [0, 0, -1] };
       return { p: [bx.x + spread(k, cnt, bx.w * 0.6), y0 + 1.5 + bx.h * 0.5, -(bx.z + bx.d / 2)], nrm: [0, 0, -1] };
+    }
+    const pk = e.face === 'front' && e.port?.idx != null && patched.get(it.id + '|' + e.port.idx);
+    const pan = pk && b.items.find(i => i.id === pk.panel);
+    if (pan) {
+      const py = (pan.u - 1) * U + GAP / 2 + (pan.h * U - GAP) / 2, fp = frontPort(pan.id, pk.idx);
+      const x = fp ? fp[0] : spread(pk.idx, num(pan.opts.ports, 12), INNER_W - 60);
+      return { p: [x, fp ? fp[1] : py, -clamp(num(pan.depth, 35), 2, 1200)], nrm: [0, 0, -1] };
     }
     if (e.face === 'front') {
       const fp = e.port?.idx != null ? frontPort(it.id, e.port.idx) : null;

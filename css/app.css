@@ -321,3 +321,23 @@ dialog .row{justify-content:flex-end}
 .tr-warn{color:var(--bad);font-weight:600}
 .tr-again{margin-top:8px;font-size:12px}.tr-again em{color:var(--mut);font-style:normal}
 @media (max-width:700px){.trees{padding:58px 8px 64px}.tr ul{margin-left:6px}.tr ul>li{padding-left:14px}.tr-row{flex-direction:column;gap:2px}.tr-via{margin-top:13px}.tr-card{width:100%}}
+/* zone panels */
+.tp.z0 h3 i{background:var(--mut)}.tp.z1 h3 i{background:var(--acc)}.tp.z2 h3 i{background:transparent;border:1.5px dashed var(--mut)}
+.trees{columns:400px}
+.tr-tot{position:sticky;bottom:0;margin:0;padding:0 16px 10px;text-align:right;font-size:12px;color:var(--mut)}
+.tr-x .tr-via{margin:0;background:color-mix(in srgb,var(--c) 15%,var(--pane));padding:0 6px;border-radius:5px;line-height:16px;font-size:10.5px;color:var(--ink)}
+.tr-x .tr-via b{font-weight:600}
+.tr-lns{grid-column:2/-1;display:flex;flex-direction:column;gap:1px;font-size:11px;color:var(--mut);min-width:0}
+.tr-ln{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tr-ln i{display:inline-block;width:12px;height:0;border-top:2px dashed var(--c);vertical-align:3px;margin-right:5px}
+.tr-ln b{color:var(--ink);font-weight:600}.tr-ln em{font-style:normal;opacity:.8}
+/* flow */
+.flow{position:relative;margin:56px auto 70px}
+.fr-svg{position:absolute;inset:0;overflow:visible}
+.fr-svg path{fill:none;stroke-width:2;stroke-linecap:round}
+.fr-svg .dim,.fr-c.dim{opacity:.22}
+.fr-c{position:absolute;display:flex}
+.fr-c .tr-card{min-height:54px}
+.fr-c .tr-card{height:auto}.fr-c .tr-x{flex-wrap:nowrap;overflow:hidden;min-width:0}.fr-c .tr-x>*{flex:none;white-space:nowrap}
+.fr-dl{grid-column:2/-1;font-size:11px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fr-head{position:absolute;top:6px;left:0;right:0;height:20px;font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--mut)}
+.fr-head span{position:absolute;white-space:nowrap}.fr-head .z1{transform:translateX(120px)}.fr-head .z2{transform:translateX(240px)}

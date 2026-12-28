@@ -190,17 +190,17 @@ export function cablePlan(b) {
     if (to === 'none' || !switches.length) continue;
     const sw = to === 'auto' ? [...switches].sort((a, z) => Math.abs(a.u - p.u) - Math.abs(z.u - p.u))[0] : switches.find(s => s.id === to);
     let from = 0;
-    const run = (s, want, color) => {
+    const run = (s, want, color, at) => { // at: the switch port (1-based) the run starts on
       if (!s) return;
-      const start = used.get(s.id) || 0;
+      const start = Math.max(used.get(s.id) || 0, Math.max(1, Math.round(num(at, 1))) - 1);
       const n = Math.max(0, Math.min(Math.round(want), num(p.opts.ports) - from, num(s.opts.ports) - start));
       if (!n) return;
-      used.set(s.id, start + n);
+      used.set(s.id, Math.max(used.get(s.id) || 0, start + n));
       out.push({ from: p.id, to: s.id, n, fromStart: from, toStart: start, color });
       from += n;
     };
-    run(sw, num(p.opts.cabled, num(p.opts.ports)), p.opts.cable || 'blue');
-    if (p.opts.to2 && p.opts.to2 !== sw?.id) run(switches.find(s => s.id === p.opts.to2), num(p.opts.cabled2), p.opts.cable2 || p.opts.cable || 'blue');
+    run(sw, num(p.opts.cabled, num(p.opts.ports)), p.opts.cable || 'blue', p.opts.at);
+    if (p.opts.to2 && p.opts.to2 !== sw?.id) run(switches.find(s => s.id === p.opts.to2), num(p.opts.cabled2), p.opts.cable2 || p.opts.cable || 'blue', p.opts.at2);
   }
   return out;
 }

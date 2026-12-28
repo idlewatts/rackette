@@ -179,47 +179,64 @@ export function reorder(b, id, u, dir = 0) {
 }
 
 // Patch cables: each patch panel's ports run to a switch's front ports; optionally the next ports run on to a
-// second switch (a panel in the middle feeding the switches above and below it). The cords follow the cables:
-// a switch port whose cable has to come through the panel (a house run, or gear whose jack faces the back) gets
-// a keystone. Keystones cabled beyond those go to free ports from "From port" on, and all of them run in port order.
-// Several panels on one switch share its ports. Returns [{ from, to, pairs: [[keystone, switch port], ...], color }].
+// second switch (a panel in the middle feeding the switches above and below it). A unit drawn as a real product
+// can also have keystones printed into its plate (opts.keys, a mini patch) feeding the nearest switch.
+// The cords follow the cables: a switch port whose cable has to come through a panel (a house run, or gear whose
+// jack faces the back) gets a keystone. Plate keystones take only cables from gear in the rack; panels take the
+// house runs first. Keystones cabled beyond those go to free ports from "From port" on, and every panel's cords
+// run in port order so none crosses another. Returns [{ from, to, pairs: [[keystone, switch port], ...], color }].
 export const CABLE_COLORS = { blue: '#2f7fe0', yellow: '#f2c230', grey: '#9aa1a8', black: '#25272a', white: '#e9e9e6', green: '#3fbf6f', red: '#d9473f' };
 const FRONT_PORT = /^Port (\d+)$/;
+export const plateKeyCount = i => (i.product && i.type === 'network' && !num(i.opts.ports) ? Math.max(0, Math.min(4, Math.round(num(i.opts.keys)))) : 0);
 export function cablePlan(b) {
-  const switches = b.items.filter(i => i.type === 'network' && num(i.opts.ports) > 0 && i.u + i.h - 1 <= b.units);
-  const items = new Set(b.items.map(i => i.id));
+  const inRack = i => i.u + i.h - 1 <= b.units;
+  const switches = b.items.filter(i => i.type === 'network' && num(i.opts.ports) > 0 && inRack(i));
+  const items = new Set(b.items.map(i => i.id)), rackIds = new Set(b.items.flatMap(i => [i.id, ...(i.contents || []).map(c => c.id)]));
   // Per switch: front ports with a cable (any kind), and those whose cable comes through a panel.
   const wired = new Map(), via = new Map();
-  for (const s of switches) { wired.set(s.id, new Set()); via.set(s.id, []); }
+  for (const s of switches) { wired.set(s.id, new Set()); via.set(s.id, new Map()); }
   for (const l of b.allLinks || b.links || []) for (const [id, port, oid, oport] of [[l.from, l.fp, l.to, l.tp], [l.to, l.tp, l.from, l.fp]]) {
     const m = wired.has(id) && FRONT_PORT.exec(port || ''); if (!m) continue;
     const k = +m[1] - 1; wired.get(id).add(k);
     const frontToFront = items.has(oid) && (FRONT_PORT.test(oport || '') || /^Front /.test(oport || ''));
-    if (l.kind === 'eth' && !frontToFront) via.get(id).push(k);
+    if (l.kind === 'eth' && !frontToFront) via.get(id).set(k, rackIds.has(oid));
   }
-  const taken = new Map(switches.map(s => [s.id, new Set()])), out = [];
-  for (const p of b.items.filter(i => i.type === 'patch' && i.u + i.h - 1 <= b.units).sort((a, z) => z.u - a.u)) {
+  const nearest = p => [...switches].filter(s => s.id !== p.id).sort((a, z) => Math.abs(a.u - p.u) - Math.abs(z.u - p.u))[0];
+  // Every run a panel makes to a switch, plate keystones first so they get first pick of the in-rack cables.
+  const runs = [];
+  for (const p of b.items.filter(i => inRack(i) && plateKeyCount(i)).sort((a, z) => z.u - a.u)) {
+    const sw = p.opts.keysTo ? switches.find(s => s.id === p.opts.keysTo) : nearest(p);
+    if (sw) runs.push({ p, s: sw, want: plateKeyCount(p), color: p.opts.cable || 'blue', at: 1, plate: true, ports: [] });
+  }
+  for (const p of b.items.filter(i => i.type === 'patch' && inRack(i)).sort((a, z) => z.u - a.u)) {
     const to = p.opts.to || 'auto';
     if (to === 'none' || !switches.length) continue;
-    const sw = to === 'auto' ? [...switches].sort((a, z) => Math.abs(a.u - p.u) - Math.abs(z.u - p.u))[0] : switches.find(s => s.id === to);
-    let from = 0;
-    const run = (s, want, color, at) => {
-      if (!s) return;
-      const T = taken.get(s.id), total = num(s.opts.ports), room = Math.min(Math.round(want), num(p.opts.ports) - from);
-      if (room <= 0) return;
-      let ports = [...new Set(via.get(s.id))].filter(k => k < total && !T.has(k)).sort((a, z) => a - z);
-      ports = ports.slice(0, room);
-      // Keystones cabled beyond those (pre-wired spares) take free ports from "From port" on, skipping cabled ones.
-      const w = wired.get(s.id);
-      for (let k = Math.max(1, Math.round(num(at, 1))) - 1; k < total && ports.length < room; k++) if (!T.has(k) && !w.has(k) && !ports.includes(k)) ports.push(k);
-      if (!ports.length) return;
-      ports.sort((a, z) => a - z); // keystones in the switch's port order, so no cord crosses another
-      ports.forEach(k => T.add(k));
-      out.push({ from: p.id, to: s.id, pairs: ports.map((k, i) => [from + i, k]), color });
-      from += ports.length;
-    };
-    run(sw, num(p.opts.cabled, num(p.opts.ports)), p.opts.cable || 'blue', p.opts.at);
-    if (p.opts.to2 && p.opts.to2 !== sw?.id) run(switches.find(s => s.id === p.opts.to2), num(p.opts.cabled2), p.opts.cable2 || p.opts.cable || 'blue', p.opts.at2);
+    const sw = to === 'auto' ? nearest(p) : switches.find(s => s.id === to);
+    if (sw) runs.push({ p, s: sw, want: num(p.opts.cabled, num(p.opts.ports)), color: p.opts.cable || 'blue', at: p.opts.at, ports: [] });
+    if (p.opts.to2 && p.opts.to2 !== sw?.id) { const s2 = switches.find(s => s.id === p.opts.to2); if (s2) runs.push({ p, s: s2, want: num(p.opts.cabled2), color: p.opts.cable2 || p.opts.cable || 'blue', at: p.opts.at2, ports: [] }); }
+  }
+  const taken = new Map(switches.map(s => [s.id, new Set()])), size = p => (p.type === 'patch' ? num(p.opts.ports) : plateKeyCount(p));
+  const room = new Map(), roomOf = r => Math.min(Math.round(r.want), size(r.p) - (room.get(r.p.id) || 0));
+  // 1. the cables that must come through a panel
+  for (const r of runs) {
+    const T = taken.get(r.s.id), total = num(r.s.opts.ports), n = roomOf(r); if (n <= 0) continue;
+    const cands = [...via.get(r.s.id)].filter(([k, rk]) => k < total && !T.has(k) && (!r.plate || rk)).sort(([a, ra], [z, rz]) => ra - rz || a - z);
+    r.ports = cands.slice(0, n).map(([k]) => k); r.ports.forEach(k => T.add(k));
+    room.set(r.p.id, (room.get(r.p.id) || 0) + r.ports.length); r.left = n - r.ports.length;
+  }
+  // 2. pre-wired spares: panels first, then plates, each from its "From port" on, skipping cabled ports
+  for (const r of [...runs.filter(r => !r.plate), ...runs.filter(r => r.plate)]) {
+    const T = taken.get(r.s.id), w = wired.get(r.s.id), total = num(r.s.opts.ports);
+    for (let k = Math.max(1, Math.round(num(r.at, 1))) - 1; k < total && r.left > 0 && (room.get(r.p.id) || 0) < size(r.p); k++)
+      if (!T.has(k) && !w.has(k)) { r.ports.push(k); T.add(k); r.left--; room.set(r.p.id, (room.get(r.p.id) || 0) + 1); }
+  }
+  const out = [], next = new Map();
+  for (const r of runs) {
+    if (!r.ports.length) continue;
+    const from = next.get(r.p.id) || 0;
+    r.ports.sort((a, z) => a - z);
+    out.push({ from: r.p.id, to: r.s.id, pairs: r.ports.map((k, i) => [from + i, k]), color: r.color, plate: !!r.plate });
+    next.set(r.p.id, from + r.ports.length);
   }
   return out;
 }

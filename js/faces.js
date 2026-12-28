@@ -504,7 +504,19 @@ export function drawPlate(it, p, seatAt) {
   const pad = 1.2;
   cut(g, () => { rr(g, seatAt.x - pad, seatAt.y - pad, p.w + pad * 2, p.h + pad * 2, (p.radius || 2) + pad); g.fill(); });
   ears(g, it.h, hh);
-  // Front RJ45 centres in panel mm, numbered like the switch's ports, for patch cables.
-  const ports = (p.front || []).filter(e => e.t === 'rj45' && !e.io).map(e => ({ x: seatAt.x + e.x, y: seatAt.y + e.y, w: 11.6, h: 9.6 }));
+  // Front RJ45 centres in panel mm, numbered like the switch's ports, for patch cables. Keystones in the plate
+  // (a mini patch) take their place: then the plate's ports are its keystones.
+  let ports = (p.front || []).filter(e => e.t === 'rj45' && !e.io).map(e => ({ x: seatAt.x + e.x, y: seatAt.y + e.y, w: 11.6, h: 9.6 }));
+  if (seatAt.keys) {
+    ports = [];
+    const dim = lum(base) > 0.5 ? '#555a60' : '#aab0b6';
+    for (let i = 0; i < seatAt.keys; i++) {
+      const x = seatAt.kx + i * 16.6, y = seatAt.ky;
+      text(g, String.fromCharCode(65 + i), x + 8.3, y + 2.6, 2.4, dim, 'center', 600);
+      g.fillStyle = '#ececea'; rr(g, x + 1, y + 4.6, 14.6, 15.4, 1); g.fill();
+      rj45(g, x + 2.4, y + 6.4, 11.8, 10, null, 1);
+      ports.push({ x: x + 8.3, y: y + 11.4, w: 11.8, h: 10 });
+    }
+  }
   return { canvas: cv, cut: true, glow: false, ports };
 }

@@ -126,10 +126,11 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
         const side = std(prod.body, { roughness: 0.55, metalness: 0.05 });
         const ft = canvasTex('pf' + it.product, () => drawProductFace(prod, 'front')), bt = canvasTex('pb' + it.product, () => drawProductFace(prod, 'rear'));
         const m = new THREE.Mesh(new THREE.BoxGeometry(prod.w, prod.h, prod.d), [side, side, side, side, std(0xffffff, { map: ft, roughness: 0.5 }), std(0xffffff, { map: bt, roughness: 0.55 })]);
-        m.position.set(0, y0 + hh - at.y - prod.h / 2, -prod.d / 2); g.add(m);
+        const cx = at.x + prod.w / 2 - PANEL_W / 2; // off centre when plate keystones sit beside it
+        m.position.set(cx, y0 + hh - at.y - prod.h / 2, -prod.d / 2); g.add(m);
         const lip = std(shade(base, 0.08)); // the plate's shelf the product rests on
         const s = new THREE.Mesh(new THREE.BoxGeometry(Math.min(INNER_W - 2, prod.w + 16), 2, Math.min(prod.d, 60)), lip);
-        s.position.set(0, y0 + hh - at.y - prod.h - 1, -Math.min(prod.d, 60) / 2); g.add(s);
+        s.position.set(cx, y0 + hh - at.y - prod.h - 1, -Math.min(prod.d, 60) / 2); g.add(s);
       }
       else if (it.type === 'storage' || it.type === 'shelf' || holds) {
         // open tray: floor, sides, back (+ lid for covered storage)

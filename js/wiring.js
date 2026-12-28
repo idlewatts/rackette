@@ -419,7 +419,7 @@ export function routes(b, frontPort = () => null) {
     if (pan) {
       const py = (pan.u - 1) * U + GAP / 2 + (pan.h * U - GAP) / 2, fp = frontPort(pan.id, pk.idx);
       const x = fp ? fp[0] : spread(pk.idx, num(pan.opts.ports, 12), INNER_W - 60);
-      return { p: [x, fp ? fp[1] : py, -clamp(num(pan.depth, 35), 2, 1200)], nrm: [0, 0, -1] };
+      return { p: [x, fp ? fp[1] : py, pan.type === 'patch' ? -clamp(num(pan.depth, 35), 2, 1200) : -30], nrm: [0, 0, -1] }; // a plate keystone is ~30 mm deep
     }
     if (e.face === 'front') {
       const fp = e.port?.idx != null ? frontPort(it.id, e.port.idx) : null;
@@ -430,7 +430,8 @@ export function routes(b, frontPort = () => null) {
     const prod = productOf(it), jk = prod && e.port?.pi != null && jacks(prod, e.face === 'front' ? 'front' : 'rear')[e.port.pi];
     if (jk) { // a real product: the jack where it really is
       const at = seat(prod, it, U, GAP, PANEL_W), y = y0 + hh - at.y - jk.y;
-      return e.face === 'front' ? { p: [-prod.w / 2 + jk.x, y, 2.5], nrm: [0, 0, 1] } : { p: [prod.w / 2 - jk.x, y, -prod.d], nrm: [0, 0, -1] };
+      const cx = at.x + prod.w / 2 - PANEL_W / 2; // product centre (off centre beside plate keystones)
+      return e.face === 'front' ? { p: [cx - prod.w / 2 + jk.x, y, 2.5], nrm: [0, 0, 1] } : { p: [cx + prod.w / 2 - jk.x, y, -prod.d], nrm: [0, 0, -1] };
     }
     // Rear outlets read left to right from behind, so outlet 1 is at +x.
     const rx = e.port?.slot != null ? -spread(e.port.slot, e.port.of, INNER_W - 60) : spread(k, cnt, INNER_W - 40);

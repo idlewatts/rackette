@@ -398,6 +398,8 @@ function renderInsp() {
       ${PORT_TYPES.has(it.type) ? '' : typeSection(it)}
       ${modelSection(it)}`,
     ports: () => `
+      ${P && it.type === 'network' && !num(it.opts.ports) ? `<div><h3>Plate keystones</h3>${field('Keystones', stepper('opts.keys', num(it.opts.keys), 'Keystones printed into the plate beside it'))}
+        <p class="note">A mini patch in the ${esc(P.short)}'s plate, wired to the nearest switch. Cables from gear in the rack (an uplink, a mini PC) come through these; house runs stay on the patch panel.</p></div>` : ''}
       ${P && it.type === 'network' ? `<div><h3>${esc(P.kind)} ports</h3><p class="note">${num(it.opts.ports) ? `${num(it.opts.ports)} numbered RJ45 on the front${P.poe ? `, ${P.poe.ports} with PoE+ (${P.poe.w} W budget)` : ''}, as on the real ${esc(P.short)}.` : `None on the front: every jack on the ${esc(P.short)} is on the back.`}</p></div>`
         : PORT_TYPES.has(it.type) ? typeSection(it).replace('<div class="sec">', '<div>') : ''}
       <div class="sec"><h3>Other jacks</h3>
@@ -756,7 +758,7 @@ function renderSummary() {
 const fitDepth = it => (it.contents.length ? Math.min(Math.round(Math.max(...contentsLayout(it).boxes.map(b => b.z + b.d / 2)) + 6), num(build.depth, 250)) : 0);
 function setPath(obj, path, v) { const k = path.split('.'); const last = k.pop(); let o = obj; for (const p of k) o = o[p]; o[last] = v; }
 function getPath(obj, path) { return path.split('.').reduce((o, p) => o?.[p], obj); }
-const NUMERIC = new Set(['opts.cabled', 'opts.cabled2', 'opts.at', 'opts.at2', 'opts.thick', 'depth', 'opts.size', 'opts.ports', 'opts.sfp', 'opts.nodes', 'opts.outlets', 'opts.tb']);
+const NUMERIC = new Set(['opts.cabled', 'opts.cabled2', 'opts.at', 'opts.at2', 'opts.keys', 'opts.thick', 'depth', 'opts.size', 'opts.ports', 'opts.sfp', 'opts.nodes', 'opts.outlets', 'opts.tb']);
 const NUM_OFF = new Set(['w', 'h', 'd', 'dist']);
 
 $('#insp').addEventListener('input', e => {
@@ -888,7 +890,7 @@ $('#insp').addEventListener('click', async e => {
     if (k === 'r.units') return setUnits(build.units + d);
     if (k === 'u') return moveTo(it, it.u + (build.numbering === 'top' ? -d : d), it.h);
     if (k === 'h') return moveTo(it, it.u, it.h + d);
-    const lim = { 'opts.cabled': [0, 48], 'opts.cabled2': [0, 48], 'opts.at': [1, 48], 'opts.at2': [1, 48], 'opts.ports': [0, 48], 'opts.sfp': [0, 8], 'opts.nodes': [1, 12], 'opts.outlets': [1, 12] }[k] || [0, 99];
+    const lim = { 'opts.cabled': [0, 48], 'opts.cabled2': [0, 48], 'opts.at': [1, 48], 'opts.at2': [1, 48], 'opts.keys': [0, 4], 'opts.ports': [0, 48], 'opts.sfp': [0, 8], 'opts.nodes': [1, 12], 'opts.outlets': [1, 12] }[k] || [0, 99];
     return change(() => setPath(it, k, clamp(num(getPath(it, k), k.startsWith('opts.at') ? 1 : 0) + d, ...lim)));
   }
   if (b.dataset.seg) {

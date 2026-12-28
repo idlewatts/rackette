@@ -54,9 +54,13 @@ export const ioString = (p, face) => jacks(p, face).map(e => e.io).join(', ');
 export const numbered = p => (p.front || []).filter(e => e.t === 'rj45' && !e.io);
 
 // Where the device sits in its unit: centred across the rails and up the opening.
+// Keystones printed into the plate beside the product (a mini patch): KEY_W each, after a gap.
+export const KEY_W = 16.6, KEY_H = 21, KEY_GAP = 6, MAX_KEYS = 4;
+export const plateKeys = it => Math.max(0, Math.min(MAX_KEYS, Math.round(Number(it?.opts?.keys) || 0)));
 export function seat(p, it, U, GAP, PANEL_W) {
-  const hh = it.h * U - GAP;
-  return { x: (PANEL_W - p.w) / 2, y: Math.max(0, (hh - p.h) / 2), hh };
+  const hh = it.h * U - GAP, k = plateKeys(it), kw = k ? KEY_GAP + k * KEY_W : 0;
+  const x = (PANEL_W - p.w - kw) / 2; // product and keystones centred together
+  return { x, y: Math.max(0, (hh - p.h) / 2), hh, keys: k, kx: x + p.w + KEY_GAP, ky: (hh - KEY_H) / 2 };
 }
 
 // Point a product onto a unit: its size, jacks and ports. Names and notes are only filled when empty.

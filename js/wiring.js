@@ -482,7 +482,7 @@ export function routes(b, frontPort = () => null) {
       const a = A.p, z = B.p, dy = Math.abs(a[1] - z[1]), out = 16 + dy * 0.08, sag = 8 + Math.abs(a[0] - z[0]) * 0.06;
       pts = [a, [a[0], a[1], 17], [a[0], a[1] - 4, 17 + out * 0.5], [(a[0] + z[0]) / 2, Math.min(a[1], z[1]) - sag, 17 + out],
         [z[0], z[1] - 4, 17 + out * 0.5], [z[0], z[1], 17], z];
-      direct = true;
+      direct = 'patch';
     } else if (A.off && B.off) {
       const a1 = add3(A.p, A.nrm, 18), b1 = add3(B.p, B.nrm, 18);
       const mid = [(a1[0] + b1[0]) / 2, Math.max(FLOOR + 3, Math.min(a1[1], b1[1]) - 30), (a1[2] + b1[2]) / 2];

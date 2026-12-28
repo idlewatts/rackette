@@ -262,10 +262,15 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
       if (state.wires === 'power' && !pw) continue;
       if (state.wires === 'data' && l.kind === 'power') continue;
       const dim = lit && !lit.has(l.id), op = dim ? 0.13 : 1;
-      const curve = r.direct ? new THREE.CatmullRomCurve3(r.pts.map(p => new THREE.Vector3(...p)), false, 'centripetal') : roundPath(r.pts, 10);
+      const patch = r.direct === 'patch', cp = patch ? r.pts.slice(1, -1) : r.pts; // a patch cord starts at its boot, like the panel's
+      const curve = r.direct ? new THREE.CatmullRomCurve3(cp.map(p => new THREE.Vector3(...p)), false, 'centripetal') : roundPath(r.pts, 10);
       const segs = Math.min(400, 24 + r.pts.length * 14);
-      const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, segs, (RADIUS[l.kind] || 2) * (lit && !dim ? 1.15 : 1), 8, false), mat(linkColor(l), op));
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, segs, (patch ? 2.6 : RADIUS[l.kind] || 2) * (lit && !dim ? 1.15 : 1), 8, false), mat(linkColor(l), op));
       tube.renderOrder = dim ? 1 : 3; cables.add(tube);
+      if (patch) for (const p of [r.pts[0], r.pts.at(-1)]) { // clear RJ45 plug in the jack, boot in the cable colour
+        const body = new THREE.Mesh(new THREE.BoxGeometry(11, 7.7, 9), mat('#dfe6ea', dim ? op : 0.75)); body.position.set(p[0], p[1], 7); cables.add(body);
+        const boot = new THREE.Mesh(new THREE.BoxGeometry(10.4, 6.7, 7), mat(linkColor(l), op)); boot.position.set(p[0], p[1], 14.5); cables.add(boot);
+      }
       if (!r.direct) for (const [p, q] of [[r.pts[0], r.pts[1]], [r.pts.at(-1), r.pts.at(-2)]]) { // a plug body at each end
         if (!q) continue;
         const a = new THREE.Vector3(...p), dir = new THREE.Vector3(...q).sub(a).normalize(), R = RADIUS[l.kind] || 2;

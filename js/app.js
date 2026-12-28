@@ -145,7 +145,7 @@ function inView(b) {
   if (!rackOnly) return b;
   const off = (b.off || []).filter(o => o.where === 'top');
   const keep = new Set([...b.items.flatMap(i => [i.id, ...(i.contents || []).map(c => c.id)]), ...off.map(o => o.id)]);
-  return { ...b, off, links: (b.links || []).filter(l => keep.has(l.from) && keep.has(l.to)) };
+  return { ...b, off, links: (b.links || []).filter(l => keep.has(l.from) && keep.has(l.to)), allLinks: b.links }; // allLinks: patch cords still follow hidden cables
 }
 function renderScene() {
   if (mode === 'wiring') renderTrees($('#wiring'), build, { sel, filter: wfilter, onPick: id => select(id) });

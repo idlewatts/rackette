@@ -182,8 +182,8 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
     for (const run of cablePlan(b)) {
       const A = portMap.get(run.from), B = portMap.get(run.to);
       if (!A?.ports.length || !B?.ports.length || A.rear || B.rear) continue; // patch cables are drawn for front units only
-      for (let i = 0; i < run.n; i++) {
-        const pa = A.ports[(run.fromStart || 0) + i], pb = B.ports[run.toStart + i]; if (!pa || !pb) continue;
+      for (const [i, [ks, k]] of run.pairs.entries()) {
+        const pa = A.ports[ks], pb = B.ports[k]; if (!pa || !pb) continue;
         const a = at(A, pa), z = at(B, pb), col = run.color === 'rainbow' ? RAINBOW[i % RAINBOW.length] : CABLE_COLORS[run.color] || CABLE_COLORS.blue;
         const out = 14 + (i % 3) * 3, dy = Math.abs(a.y - z.y), sag = 8 + Math.abs(a.x - z.x) * 0.06;
         const pts = [a.clone().setZ(17), a.clone().setZ(17 + out * 0.5),

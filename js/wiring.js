@@ -396,7 +396,7 @@ export function routes(b, frontPort = () => null) {
   // A switch's front port patched from a keystone panel: the run lands on the back of that keystone instead,
   // and the short patch cable on the front (drawn with the panel) does the rest. Key: switch id | port index.
   const patched = new Map();
-  for (const r of cablePlan(b)) for (let i = 0; i < r.n; i++) patched.set(r.to + '|' + (r.toStart + i), { panel: r.from, idx: (r.fromStart || 0) + i });
+  for (const r of cablePlan(b)) for (const [ks, k] of r.pairs) patched.set(r.to + '|' + k, { panel: r.from, idx: ks });
   // Point where a device's cable leaves it, the way out, and the outward direction. A rear-mounted unit is
   // worked out as if it were on the front, then mirrored to the back; raw keeps the unmirrored anchor.
   const mir = p => [-p[0], p[1], -D - p[2]];

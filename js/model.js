@@ -178,26 +178,44 @@ export function reorder(b, id, u, dir = 0) {
   return out;
 }
 
-// Patch cables: each patch panel's first N ports run to a switch's ports in order; optionally the next ports run on
-// to a second switch (a panel in the middle feeding the switches above and below it). Several panels on one switch
-// take its ports one after another. Returns [{ from, to, n, fromStart, toStart, color }].
+// Patch cables: each patch panel's ports run to a switch's front ports; optionally the next ports run on to a
+// second switch (a panel in the middle feeding the switches above and below it). The cords follow the cables:
+// a switch port whose cable has to come through the panel (a house run, or gear whose jack faces the back) gets
+// the next keystone, in port order. Keystones cabled beyond those go to free ports from "From port" on.
+// Several panels on one switch share its ports. Returns [{ from, to, pairs: [[keystone, switch port], ...], color }].
 export const CABLE_COLORS = { blue: '#2f7fe0', yellow: '#f2c230', grey: '#9aa1a8', black: '#25272a', white: '#e9e9e6', green: '#3fbf6f', red: '#d9473f' };
+const FRONT_PORT = /^Port (\d+)$/;
 export function cablePlan(b) {
   const switches = b.items.filter(i => i.type === 'network' && num(i.opts.ports) > 0 && i.u + i.h - 1 <= b.units);
-  const used = new Map(), out = [];
+  const items = new Set(b.items.map(i => i.id));
+  // Per switch: front ports with a cable (any kind), and those whose cable comes through a panel.
+  const wired = new Map(), via = new Map();
+  for (const s of switches) { wired.set(s.id, new Set()); via.set(s.id, []); }
+  for (const l of b.allLinks || b.links || []) for (const [id, port, oid, oport] of [[l.from, l.fp, l.to, l.tp], [l.to, l.tp, l.from, l.fp]]) {
+    const m = wired.has(id) && FRONT_PORT.exec(port || ''); if (!m) continue;
+    const k = +m[1] - 1; wired.get(id).add(k);
+    const frontToFront = items.has(oid) && (FRONT_PORT.test(oport || '') || /^Front /.test(oport || ''));
+    if (l.kind === 'eth' && !frontToFront) via.get(id).push(k);
+  }
+  const taken = new Map(switches.map(s => [s.id, new Set()])), out = [];
   for (const p of b.items.filter(i => i.type === 'patch' && i.u + i.h - 1 <= b.units).sort((a, z) => z.u - a.u)) {
     const to = p.opts.to || 'auto';
     if (to === 'none' || !switches.length) continue;
     const sw = to === 'auto' ? [...switches].sort((a, z) => Math.abs(a.u - p.u) - Math.abs(z.u - p.u))[0] : switches.find(s => s.id === to);
     let from = 0;
-    const run = (s, want, color, at) => { // at: the switch port (1-based) the run starts on
+    const run = (s, want, color, at) => {
       if (!s) return;
-      const start = Math.max(used.get(s.id) || 0, Math.max(1, Math.round(num(at, 1))) - 1);
-      const n = Math.max(0, Math.min(Math.round(want), num(p.opts.ports) - from, num(s.opts.ports) - start));
-      if (!n) return;
-      used.set(s.id, Math.max(used.get(s.id) || 0, start + n));
-      out.push({ from: p.id, to: s.id, n, fromStart: from, toStart: start, color });
-      from += n;
+      const T = taken.get(s.id), total = num(s.opts.ports), room = Math.min(Math.round(want), num(p.opts.ports) - from);
+      if (room <= 0) return;
+      let ports = [...new Set(via.get(s.id))].filter(k => k < total && !T.has(k)).sort((a, z) => a - z);
+      ports = ports.slice(0, room);
+      // Keystones cabled beyond those (pre-wired spares) take free ports from "From port" on, skipping cabled ones.
+      const w = wired.get(s.id);
+      for (let k = Math.max(1, Math.round(num(at, 1))) - 1; k < total && ports.length < room; k++) if (!T.has(k) && !w.has(k) && !ports.includes(k)) ports.push(k);
+      if (!ports.length) return;
+      ports.forEach(k => T.add(k));
+      out.push({ from: p.id, to: s.id, pairs: ports.map((k, i) => [from + i, k]), color });
+      from += ports.length;
     };
     run(sw, num(p.opts.cabled, num(p.opts.ports)), p.opts.cable || 'blue', p.opts.at);
     if (p.opts.to2 && p.opts.to2 !== sw?.id) run(switches.find(s => s.id === p.opts.to2), num(p.opts.cabled2), p.opts.cable2 || p.opts.cable || 'blue', p.opts.at2);

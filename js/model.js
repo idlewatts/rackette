@@ -181,7 +181,7 @@ export function reorder(b, id, u, dir = 0) {
 // Patch cables: each patch panel's ports run to a switch's front ports; optionally the next ports run on to a
 // second switch (a panel in the middle feeding the switches above and below it). The cords follow the cables:
 // a switch port whose cable has to come through the panel (a house run, or gear whose jack faces the back) gets
-// the next keystone, in port order. Keystones cabled beyond those go to free ports from "From port" on.
+// a keystone. Keystones cabled beyond those go to free ports from "From port" on, and all of them run in port order.
 // Several panels on one switch share its ports. Returns [{ from, to, pairs: [[keystone, switch port], ...], color }].
 export const CABLE_COLORS = { blue: '#2f7fe0', yellow: '#f2c230', grey: '#9aa1a8', black: '#25272a', white: '#e9e9e6', green: '#3fbf6f', red: '#d9473f' };
 const FRONT_PORT = /^Port (\d+)$/;
@@ -213,6 +213,7 @@ export function cablePlan(b) {
       const w = wired.get(s.id);
       for (let k = Math.max(1, Math.round(num(at, 1))) - 1; k < total && ports.length < room; k++) if (!T.has(k) && !w.has(k) && !ports.includes(k)) ports.push(k);
       if (!ports.length) return;
+      ports.sort((a, z) => a - z); // keystones in the switch's port order, so no cord crosses another
       ports.forEach(k => T.add(k));
       out.push({ from: p.id, to: s.id, pairs: ports.map((k, i) => [from + i, k]), color });
       from += ports.length;

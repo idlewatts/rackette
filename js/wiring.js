@@ -478,6 +478,11 @@ export function routes(b, frontPort = () => null) {
         : [p, [p[0], p[1], tray.zIn], [tray.x, ty, tray.zIn], [tray.x, ty, front]];
       pts = [...ac, [tray.x, ty, back], [tray.x, ty, zL], [lx, ty, zL], ...chain(B, -1).reverse()];
       if (B.off?.where === 'away') away = [pts.length - 3, pts.length - 2];
+    } else if (!A.off && !B.off && A.nrm[2] > 0 && B.nrm[2] > 0) { // front port to front port: a short patch cable across the front
+      const a = A.p, z = B.p, dy = Math.abs(a[1] - z[1]), out = 16 + dy * 0.08, sag = 8 + Math.abs(a[0] - z[0]) * 0.06;
+      pts = [a, [a[0], a[1], 17], [a[0], a[1] - 4, 17 + out * 0.5], [(a[0] + z[0]) / 2, Math.min(a[1], z[1]) - sag, 17 + out],
+        [z[0], z[1] - 4, 17 + out * 0.5], [z[0], z[1], 17], z];
+      direct = true;
     } else if (A.off && B.off) {
       const a1 = add3(A.p, A.nrm, 18), b1 = add3(B.p, B.nrm, 18);
       const mid = [(a1[0] + b1[0]) / 2, Math.max(FLOOR + 3, Math.min(a1[1], b1[1]) - 30), (a1[2] + b1[2]) / 2];

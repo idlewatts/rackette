@@ -16,6 +16,7 @@ RATE = int(os.environ.get('RATE_PER_HOUR', '60'))
 ID = re.compile(r'^[A-Za-z0-9_-]{10}$')
 BODY = re.compile(rb'^[A-Za-z0-9_-]+$')
 hits = defaultdict(deque)
+ALNUM = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
 
 
 def valid(body):
@@ -60,7 +61,10 @@ class H(BaseHTTPRequestHandler):
         if not 0 < n <= MAX_BODY: return self.send(413, b'{"error":"too big"}')
         body = self.rfile.read(n).strip()
         if not BODY.match(body) or not valid(body): return self.send(400, b'{"error":"not a rack"}')
-        sid = base64.urlsafe_b64encode(hashlib.sha256(body).digest()).decode()[:10]
+        dig = hashlib.sha256(body).digest()
+        sid = base64.urlsafe_b64encode(dig).decode()[:10]
+        # Chat apps and terminals drop a trailing - or _ from a link, so an id never ends with one.
+        if sid[-1] in '-_': sid = sid[:9] + ALNUM[dig[9] % len(ALNUM)]
         path = os.path.join(DATA, sid)
         if not os.path.exists(path):
             if len(os.listdir(DATA)) >= MAX_FILES: return self.send(507, b'{"error":"link store full"}')

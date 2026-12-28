@@ -1097,7 +1097,11 @@ async function fromHash() {
     const b = normalize(await store.decode(code)); b.id = uid();
     await store.putBuild(b); history.replaceState(null, '', location.pathname + location.search);
     await openBuild(b); toast(`Opened shared rack “${b.name}”`); return true;
-  } catch { toast("That share link didn't open"); return false; }
+  } catch {
+    history.replaceState(null, '', location.pathname + location.search);
+    dialog("That share link didn't open", `<p>Rackette couldn't find the rack in <code>${esc(m[0])}</code>, so nothing was loaded. Check that the whole link was copied: chat apps sometimes cut off its last character.</p><p>You're looking at your last open rack, unchanged.</p>`);
+    return false;
+  }
 }
 addEventListener('hashchange', fromHash);
 

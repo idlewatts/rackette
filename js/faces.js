@@ -464,3 +464,47 @@ export function shadowTex() {
   g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
   return c;
 }
+
+// ---- real products ----
+// One face of a product (front, or rear as seen from behind), drawn at its true size.
+export function drawProductFace(p, face) {
+  const [cv, g] = canvas(p.w, p.h, 6), light = lum(p.body) > 0.5, ink = light ? '#5b6168' : '#a3a9b0';
+  g.fillStyle = p.body; rr(g, 0, 0, p.w, p.h, p.radius || 2); g.fill();
+  const gr = g.createLinearGradient(0, 0, 0, p.h);
+  gr.addColorStop(0, 'rgba(255,255,255,.18)'); gr.addColorStop(0.55, 'rgba(255,255,255,0)'); gr.addColorStop(1, 'rgba(0,0,0,.10)');
+  g.fillStyle = gr; rr(g, 0, 0, p.w, p.h, p.radius || 2); g.fill();
+  for (const e of p[face] || []) productPart(g, e, ink, light);
+  return cv;
+}
+function productPart(g, e, ink, light) {
+  const cap = e.cap ? () => text(g, e.cap, e.x, e.y + 8.2, 2.3, ink, 'center', 600) : () => {};
+  switch (e.t) {
+    case 'lcm': { // small status display behind a glossy pill
+      g.fillStyle = '#0b0f14'; rr(g, e.x - e.w / 2, e.y - e.h / 2, e.w, e.h, e.h / 2); g.fill();
+      g.fillStyle = '#1d6fb8'; rr(g, e.x - e.w / 2 + 3.2, e.y - e.h / 2 + 2.2, e.w - 6.4, e.h - 4.4, 1); g.fill();
+      g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(e.x - e.w / 2 + 5, e.y - 1.6, e.w * 0.45, 0.9); g.fillRect(e.x - e.w / 2 + 5, e.y + 0.8, e.w * 0.3, 0.7);
+      break;
+    }
+    case 'led': led(g, e.x, e.y, '#4da3ff', 1.1); break;
+    case 'pin': g.fillStyle = light ? '#9aa0a6' : '#14161a'; g.beginPath(); g.arc(e.x, e.y, 0.8, 0, 7); g.fill(); break;
+    case 'rj45': {
+      const w = 11.6, h = 9.6;
+      g.fillStyle = light ? 'rgba(0,0,0,.18)' : 'rgba(255,255,255,.08)'; rr(g, e.x - w / 2 - 0.7, e.y - h / 2 - 0.7, w + 1.4, h + 1.4, 1); g.fill();
+      rj45(g, e.x - w / 2, e.y - h / 2, w, h, [e.poe ? '#f2b84b' : '#43d17c', e.fast ? '#4da3ff' : '#43d17c']);
+      cap(); break;
+    }
+    default: port(g, e.t, e.x, e.y, 1, ink, e.cap || e.t); cap();
+  }
+}
+// The unit's front: a mounting plate in the unit's colour with an opening the product's front shows through.
+export function drawPlate(it, p, seatAt) {
+  const hh = it.h * U - GAP, base = panelColor(it.color);
+  const [cv, g] = canvas(PANEL_W, hh);
+  metal(g, 0, 0, PANEL_W, hh, base, it.id);
+  const pad = 1.2;
+  cut(g, () => { rr(g, seatAt.x - pad, seatAt.y - pad, p.w + pad * 2, p.h + pad * 2, (p.radius || 2) + pad); g.fill(); });
+  ears(g, it.h, hh);
+  // Front RJ45 centres in panel mm, numbered like the switch's ports, for patch cables.
+  const ports = (p.front || []).filter(e => e.t === 'rj45' && !e.io).map(e => ({ x: seatAt.x + e.x, y: seatAt.y + e.y, w: 11.6, h: 9.6 }));
+  return { canvas: cv, cut: true, glow: false, ports };
+}

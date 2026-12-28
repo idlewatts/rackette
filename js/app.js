@@ -1,11 +1,12 @@
 // Rackette UI: rack elevation, inspector, builds, undo, sharing.
 import { TYPES, COLORS, FRAMES, DRIVES, U, newItem, newContent, newBuild, normalize, sampleBuild, canPlace, placeAt, topFree, occupancy, reorder, isRear, faceOf, CABLE_COLORS,
-  uLabel, rangeLabel, driveLayout, fanLayout, gridLayout, FAN_SIZES, driveFit, contentsLayout, canHold, parsePorts, stats, nameFromUrl, isUrl, uid, clamp, num } from './model.js';
+  uLabel, rangeLabel, driveLayout, fanLayout, gridLayout, FAN_SIZES, driveFit, contentsLayout, canHold, parsePorts, portCounts, stats, nameFromUrl, isUrl, uid, clamp, num } from './model.js';
 import * as store from './store.js';
 import { createView } from './scene.js';
 import { renderTrees } from './trees.js';
 import { renderLegend } from './diagram.js';
 import { VENT_STYLES } from './faces.js';
+import { productOf, productsFor, applyProduct } from './products.js';
 import { parseModel, isModelFile, autoOrient, sizeOf, rotMatrix, toB64, fromB64, mkey } from './models.js';
 import { OFF, OFF_GROUPS, KINDS, ADAPTERS, WHERE, plugOf, newOff, newLink, normalizeWiring, pruneLinks, nodes, owner, portsOf, powerTree, netTree, supplyOf,
   wiringWarnings, extraPorts, outletBackup, batteryOf, routes, buyLen, fmtM, cableLen, linkColor, sampleWiring, trayHost } from './wiring.js';
@@ -343,51 +344,78 @@ const seg = (key, cur, opts) => `<div class="segi" role="group">${opts.map(([v, 
 const stepper = (key, v, label) => `<div class="step" role="group" aria-label="${label}"><button type="button" data-step="${key}" data-d="-1" aria-label="Less">−</button><input type="number" data-k="${key}" value="${v}" aria-label="${label}"><button type="button" data-step="${key}" data-d="1" aria-label="More">+</button></div>`;
 const swatches = (key, cur, map) => `<div class="sw">${Object.entries(map).map(([k, c]) => `<button type="button" data-seg="${key}" data-v="${k}" title="${k}" aria-label="${k}" style="background:${c}" class="${cur === k ? 'on' : ''}"></button>`).join('')}${key === 'color' ? `<input type="color" data-k="color" value="${/^#/.test(cur) ? cur : '#5a6270'}" title="Custom colour" aria-label="Custom colour">` : ''}</div>`;
 
+// The unit panel: a header that says what it is and where, then tabs so only one kind of setting shows at once.
+let inspTab = 'item', offTab = 'item';
+const PORT_TYPES = new Set(['network', 'patch', 'power', 'ups', 'io']);
+const tabBar = (list, cur) => `<div class="itabs" role="tablist" aria-label="Settings">${list.map(([k, l, n]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === cur}" class="${k === cur ? 'on' : ''}">${l}${n ? ` <span class="ct">${n}</span>` : ''}</button>`).join('')}</div>`;
+const closeBtn = `<button class="ib" data-act="close" title="Back to rack (Esc)" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`;
+const sumRow = (text, dup, del) => `<div class="isum"><span>${esc(text)}</span>
+      <button class="ib sm" data-act="${dup}" title="Duplicate (Ctrl+D)" aria-label="Duplicate"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg></button>
+      <button class="ib sm" data-act="${del}" title="Remove (Delete)" aria-label="Remove"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button></div>`;
+const warnBox = warns => (warns.length ? `<div class="iwarn" role="status">${warns.map(w => `<p>${esc(w)}</p>`).join('')}</div>` : '');
+const linkOut = v => (isUrl(v) ? `<a class="link" href="${esc(v.trim())}" target="_blank" rel="noopener noreferrer">${esc(new URL(v.trim()).hostname.replace(/^www\./, ''))} ↗</a>` : '');
+const mm = v => Math.round(v * 10) / 10;
+
 function renderInsp() {
   const el = $('#insp');
   const it = sel && find(sel);
   if (!it) { const off = sel && findOff(sel); return off ? renderOff(off) : renderSummary(); }
-  const T = TYPES[it.type], o = it.opts;
-  const link = isUrl(it.link) ? `<a class="link" href="${esc(it.link.trim())}" target="_blank" rel="noopener noreferrer">${esc(new URL(it.link.trim()).hostname.replace(/^www\./, ''))} ↗</a>` : '';
+  const T = TYPES[it.type], P = productOf(it), choices = productsFor(it.type);
   const ids = new Set([it.id, ...(canHold(it.type) ? it.contents.map(c => c.id) : [])]), ww = wireWarnMap();
   const warns = [...itemWarnings(it), ...[...ids].flatMap(id => ww.get(id) || [])];
-  el.innerHTML = `
-    <div class="ih" style="--t:${T.tint}">${icon(T.icon)}
-      <select data-k="type" aria-label="Unit type">${Object.entries(TYPES).map(([k, t]) => `<option value="${k}"${k === it.type ? ' selected' : ''}>${t.label}</option>`).join('')}</select>
-      <button class="ib" data-act="dup" title="Duplicate (Ctrl+D)" aria-label="Duplicate"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg></button>
-      <button class="ib" data-act="del" title="Remove (Delete)" aria-label="Remove"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
-      <button class="ib" data-act="close" title="Back to rack (Esc)" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
-    </div>
-    ${field('Name', `<input type="text" id="f-name" data-k="name" value="${esc(it.name)}" placeholder="${esc(T.label)}">`, 'f-name')}
-    ${field('Subtitle', `<input type="text" id="f-sub" data-k="sub" value="${esc(it.sub || '')}" placeholder="Where or what for, e.g. Office, Media server">`, 'f-sub')}
-    ${field('Item', `<textarea id="f-link" data-k="link" rows="2" placeholder="Paste a product link or description">${esc(it.link)}</textarea>`, 'f-link')}
-    ${link ? `<div class="f"><span></span>${link}</div>` : ''}
-    <div class="photo${it.img ? ' has' : ''}" data-drop="item" tabindex="0" role="button" aria-label="Photo of the real item">
-      ${it.img ? `<img alt="Photo of ${esc(it.name || T.label)}" src="${photoUrl(it.img)}">` : 'Drop, paste (Ctrl+V) or click to add a photo of the real thing'}
-    </div>
-    ${it.img ? `<div class="prow">${it.type !== 'shelf' ? `<label class="chk"><input type="checkbox" data-k="face"${it.face ? ' checked' : ''}> Show on the front panel</label>` : ''}<span class="sp"></span><button class="btn sm" data-act="photo">Replace</button><button class="btn sm bad" data-act="unphoto">Remove</button></div>` : ''}
-
-    ${modelSection(it)}
-    <div class="sec"><h3>Placement</h3>
-      <div class="f2">${field('Bottom U', stepper('u', uLabel(build, it.u), 'Bottom U'))}${field('Height', stepper('h', it.h, 'Height in U'))}</div>
-      ${field('Depth', `<input type="number" id="f-depth" data-k="depth" value="${it.depth}" min="1" step="5" aria-label="Depth in mm">`, 'f-depth')}
-      ${field('Rails', seg('mount', faceOf(it), [['front', 'Front'], ['rear', 'Rear']]))}
-      ${field('Colour', swatches('color', it.color, COLORS))}
-    </div>
-    ${typeSection(it)}
-    <div class="sec"><h3>I/O</h3>
-      ${field('Front', `<input type="text" id="f-iof" data-k="io.front" value="${esc(it.io.front)}" placeholder="${it.type === 'io' ? 'usbc, 2x usba, hdmi' : 'none'}">`, 'f-iof')}
-      ${field('Rear', `<input type="text" id="f-iob" data-k="io.back" value="${esc(it.io.back)}" placeholder="e.g. iec, rj45, dc">`, 'f-iob')}
-      <p class="note">Comma list: usbc, usba, hdmi, dp, rj45, sfp, power, iec, dc, audio, sd, fan, switch. Use “2x usba” for several. Rear ports show on the back in the Rear view and are counted in the rack summary.</p>
-    </div>
-    ${canHold(it.type) ? contentsSection(it) : ''}
-    ${cablesSection(ids, it.contents.length && canHold(it.type) ? it.contents[0].id : it.id)}
-    <div class="sec"><h3>Cost & power</h3>
+  const nCables = build.links.filter(l => ids.has(l.from) || ids.has(l.to)).length;
+  const inside = canHold(it.type) && (it.contents.length || ['shelf', 'screen', 'compute', 'custom', 'fan', 'blank'].includes(it.type));
+  const tabs = [['item', 'Item'], ['fit', 'Fit'], ['ports', 'Ports'], ...(inside ? [['inside', 'Inside', it.contents.length]] : []), ['cables', 'Cables', nCables]];
+  if (!tabs.some(t => t[0] === inspTab)) inspTab = 'item';
+  const size = P ? `${mm(P.w)} × ${mm(P.d)} × ${mm(P.h)} mm` : `${it.depth} mm deep`;
+  const summary = [rangeLabel(build, it), isRear(it) ? 'rear rails' : 'front rails', size, num(it.watts) ? `${num(it.watts)} W` : ''].filter(Boolean).join(' · ');
+  const body = {
+    item: () => `
+      ${choices.length || P ? field('Product', `<select id="f-prod" data-k="product" aria-label="Real product"><option value="">None: draw it from the settings</option>${choices.map(([k, p]) => `<option value="${k}"${it.product === k ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`, 'f-prod') : ''}
+      ${P ? `<p class="note">${esc(P.note)} Drawn at its real size in a mounting plate.</p>` : (() => {
+        const n = (it.name + ' ' + it.link).toLowerCase().replace(/[^a-z0-9]+/g, ' ');
+        const hit = choices.find(([k, p]) => [p.name, p.short, k.replace(/-/g, ' ')].some(x => n.includes(x.toLowerCase().replace(/[^a-z0-9]+/g, ' '))));
+        return hit ? `<p class="note">This looks like a ${esc(hit[1].name)}. <button class="btn sm" data-act="useprod" data-v="${hit[0]}">Use the real model</button></p>` : '';
+      })()}
+      ${field('Type', `<select data-k="type" aria-label="Unit type">${Object.entries(TYPES).map(([k, t]) => `<option value="${k}"${k === it.type ? ' selected' : ''}>${t.label}</option>`).join('')}</select>`)}
+      ${field('Subtitle', `<input type="text" id="f-sub" data-k="sub" value="${esc(it.sub || '')}" placeholder="Where or what for, e.g. Office, Media server">`, 'f-sub')}
+      ${field('Link', `<textarea id="f-link" data-k="link" rows="2" placeholder="Paste a product link or description">${esc(it.link)}</textarea>`, 'f-link')}
+      ${linkOut(it.link) ? `<div class="f"><span></span>${linkOut(it.link)}</div>` : ''}
       <div class="f2">${field('Price $', `<input type="number" data-k="price" value="${esc(it.price)}" min="0" step="1" aria-label="Price">`)}${field('Watts', `<input type="number" data-k="watts" value="${esc(it.watts)}" min="0" step="1" aria-label="Watts">`)}</div>
       ${it.type === 'power' || it.type === 'ups' ? '' : field('Power in', seg('psu', it.psu || '', ADAPTERS))}
       ${field('Notes', `<textarea data-k="notes" rows="2" aria-label="Notes">${esc(it.notes)}</textarea>`)}
+      <div class="sec"><h3>Photo</h3>
+        <div class="photo${it.img ? ' has' : ''}" data-drop="item" tabindex="0" role="button" aria-label="Photo of the real item">
+          ${it.img ? `<img alt="Photo of ${esc(it.name || T.label)}" src="${photoUrl(it.img)}">` : 'Drop, paste (Ctrl+V) or click to add a photo of the real thing'}
+        </div>
+        ${it.img ? `<div class="prow">${it.type !== 'shelf' ? `<label class="chk"><input type="checkbox" data-k="face"${it.face ? ' checked' : ''}> Show on the front panel</label>` : ''}<span class="sp"></span><button class="btn sm" data-act="photo">Replace</button><button class="btn sm bad" data-act="unphoto">Remove</button></div>` : ''}
+      </div>`,
+    fit: () => `
+      <div class="f2">${field('Bottom U', stepper('u', uLabel(build, it.u), 'Bottom U'))}${field('Height', stepper('h', it.h, 'Height in U'))}</div>
+      ${field('Rails', seg('mount', faceOf(it), [['front', 'Front'], ['rear', 'Rear']]))}
+      ${field('Depth', `<input type="number" id="f-depth" data-k="depth" value="${it.depth}" min="1" step="5" aria-label="Depth in mm">`, 'f-depth')}
+      ${field(P ? 'Plate' : 'Colour', swatches('color', it.color, COLORS))}
+      ${PORT_TYPES.has(it.type) ? '' : typeSection(it)}
+      ${modelSection(it)}`,
+    ports: () => `
+      ${P && it.type === 'network' ? `<div><h3>${esc(P.kind)} ports</h3><p class="note">${num(it.opts.ports) ? `${num(it.opts.ports)} numbered RJ45 on the front${P.poe ? `, ${P.poe.ports} with PoE+ (${P.poe.w} W budget)` : ''}, as on the real ${esc(P.short)}.` : `None on the front: every jack on the ${esc(P.short)} is on the back.`}</p></div>`
+        : PORT_TYPES.has(it.type) ? typeSection(it).replace('<div class="sec">', '<div>') : ''}
+      <div class="sec"><h3>Other jacks</h3>
+      ${P ? `<p class="note">Set by the ${esc(P.short)}: ${esc(portCounts(parsePorts(it.io.back)) || 'none')} on the back${it.io.front ? `, ${esc(portCounts(parsePorts(it.io.front)))} on the front` : ''}. Choose no product on the Item tab to edit them.</p>` : `
+        ${field('Front', `<input type="text" id="f-iof" data-k="io.front" value="${esc(it.io.front)}" placeholder="${it.type === 'io' ? 'usbc, 2x usba, hdmi' : 'none'}">`, 'f-iof')}
+        ${field('Rear', `<input type="text" id="f-iob" data-k="io.back" value="${esc(it.io.back)}" placeholder="e.g. iec, rj45, dc">`, 'f-iob')}
+        <p class="note">Comma list: usbc, usba, hdmi, dp, rj45, sfp, power, iec, dc, audio, sd, fan, switch. Use “2x usba” for several.</p>`}</div>`,
+    inside: () => contentsSection(it).replace('<div class="sec">', '<div>'),
+    cables: () => cablesSection(ids, it.contents.length && canHold(it.type) ? it.contents[0].id : it.id).replace('<div class="sec">', '<div>'),
+  };
+  el.innerHTML = `
+    <div class="ih" style="--t:${T.tint}">${icon(T.icon)}
+      <input type="text" class="ttl" id="f-name" data-k="name" value="${esc(it.name)}" placeholder="${esc(T.label)}" aria-label="Name">${closeBtn}
     </div>
-    ${warns.length ? `<div class="sec">${warns.map(w => `<p class="note w">${esc(w)}</p>`).join('')}</div>` : ''}`;
+    ${sumRow(summary, 'dup', 'del')}
+    ${warnBox(warns)}
+    ${tabBar(tabs, inspTab)}
+    <div class="ipane" role="tabpanel">${body[inspTab]()}</div>`;
 }
 
 const modelMode = m => m.mode || (m.replace === false ? 'extra' : 'unit');
@@ -604,38 +632,41 @@ function cablesSection(ids, end) {
 
 function renderOff(o) {
   const el = $('#insp'), K = OFF[o.kind] || OFF.device;
-  const link = isUrl(o.link) ? `<a class="link" href="${esc(o.link.trim())}" target="_blank" rel="noopener noreferrer">${esc(new URL(o.link.trim()).hostname.replace(/^www\./, ''))} ↗</a>` : '';
   const ww = wireWarnMap().get(o.id) || [], supplies = ['outlet', 'ups', 'hub'].includes(o.kind) || num(o.outlets) || num(o.maxW);
-  el.innerHTML = `
-    <div class="ih" style="--t:${K.tint}">${icon(K.icon)}
-      <select data-o="kind" aria-label="Device type">${OFF_GROUPS.map(([g, ks]) => `<optgroup label="${g}">${ks.map(k => `<option value="${k}"${k === o.kind ? ' selected' : ''}>${OFF[k].label}</option>`).join('')}</optgroup>`).join('')}</select>
-      <button class="ib" data-act="odup" title="Duplicate" aria-label="Duplicate"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg></button>
-      <button class="ib" data-act="odel" title="Remove (Delete)" aria-label="Remove"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
-      <button class="ib" data-act="close" title="Back to rack (Esc)" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
-    </div>
-    ${field('Name', `<input type="text" id="o-name" data-o="name" value="${esc(o.name)}" placeholder="${esc(K.label)}">`, 'o-name')}
-    ${field('Subtitle', `<input type="text" id="o-sub" data-o="sub" value="${esc(o.sub || '')}" placeholder="Where or what for, e.g. Upstairs, Living room">`, 'o-sub')}
-    ${field('Item', `<textarea data-o="link" rows="2" placeholder="Paste a product link or description" aria-label="Item">${esc(o.link)}</textarea>`)}
-    ${link ? `<div class="f"><span></span>${link}</div>` : ''}
-    <div class="sec"><h3>Where</h3>
+  const nCables = build.links.filter(l => l.from === o.id || l.to === o.id).length;
+  const tabs = [['item', 'Item'], ['where', 'Where'], ['ports', 'Ports'], ['cables', 'Cables', nCables]];
+  if (!tabs.some(t => t[0] === offTab)) offTab = 'item';
+  const whereLabel = (WHERE.find(w => w[0] === o.where) || [, o.where])[1];
+  const summary = [K.label, whereLabel, num(o.dist) ? `${fmtM(num(o.dist))} cable run` : '', num(o.watts) ? `${num(o.watts)} W` : ''].filter(Boolean).join(' · ');
+  const body = {
+    item: () => `
+      ${field('Type', `<select data-o="kind" aria-label="Device type">${OFF_GROUPS.map(([g, ks]) => `<optgroup label="${g}">${ks.map(k => `<option value="${k}"${k === o.kind ? ' selected' : ''}>${OFF[k].label}</option>`).join('')}</optgroup>`).join('')}</select>`)}
+      ${field('Subtitle', `<input type="text" id="o-sub" data-o="sub" value="${esc(o.sub || '')}" placeholder="Where or what for, e.g. Upstairs, Living room">`, 'o-sub')}
+      ${field('Link', `<textarea data-o="link" rows="2" placeholder="Paste a product link or description" aria-label="Link">${esc(o.link)}</textarea>`)}
+      ${linkOut(o.link) ? `<div class="f"><span></span>${linkOut(o.link)}</div>` : ''}
+      <div class="f2">${field('Price $', `<input type="number" data-o="price" value="${esc(o.price)}" min="0" step="1" aria-label="Price">`)}${field('Watts', `<input type="number" data-o="watts" value="${esc(o.watts)}" min="0" step="0.5" aria-label="Watts">`)}</div>
+      ${supplies ? '' : field('Power in', `<div class="segi" role="group">${ADAPTERS.map(([v, l]) => `<button type="button" data-oseg="psu" data-v="${v}" class="${(o.psu || '') === v ? 'on' : ''}" aria-pressed="${(o.psu || '') === v}">${l}</button>`).join('')}</div>`)}
+      ${field('Notes', `<textarea data-o="notes" rows="2" aria-label="Notes">${esc(o.notes)}</textarea>`)}`,
+    where: () => `
       ${field('Sits', `<div class="segi" role="group">${WHERE.map(([v, l]) => `<button type="button" data-oseg="where" data-v="${v}" class="${o.where === v ? 'on' : ''}" aria-pressed="${o.where === v}">${l}</button>`).join('')}</div>`)}
       ${field('Cable run m', `<input type="number" data-o="dist" value="${esc(o.dist)}" min="0" step="0.1" aria-label="Cable run from the rack in metres">`)}
       <p class="note" style="margin:-3px 0 7px">${o.where === 'away' ? 'Away devices (another room, outside) show behind the rack; their cables are sized from this distance.' : 'How far it sits from the rack; cable lengths use it.'}</p>
       <div class="dims3"><label>Width mm<input type="number" data-o="w" value="${o.w}" min="5"></label><label>Height mm<input type="number" data-o="h" value="${o.h}" min="2"></label><label>Depth mm<input type="number" data-o="d" value="${o.d}" min="2"></label></div>
-      ${field('Colour', `<div class="sw">${Object.entries(COLORS).map(([k, c]) => `<button type="button" data-oseg="color" data-v="${k}" title="${k}" aria-label="${k}" style="background:${c}" class="${o.color === k ? 'on' : ''}"></button>`).join('')}</div>`)}
-    </div>
-    <div class="sec"><h3>Ports & supply</h3>
+      ${field('Colour', `<div class="sw">${Object.entries(COLORS).map(([k, c]) => `<button type="button" data-oseg="color" data-v="${k}" title="${k}" aria-label="${k}" style="background:${c}" class="${o.color === k ? 'on' : ''}"></button>`).join('')}</div>`)}`,
+    ports: () => `
       ${field('Ports', `<input type="text" data-o="ports" value="${esc(o.ports)}" placeholder="e.g. 4x rj45, usbc, dc" aria-label="Ports">`)}
       ${supplies ? `<div class="f2">${field('Outlets', `<input type="number" data-o="outlets" value="${esc(o.outlets)}" min="0" step="1">`)}${field('Max W', `<input type="number" data-o="maxW" value="${esc(o.maxW)}" min="0" step="10">`)}</div>` : ''}
-      ${o.kind === 'ups' ? outletMap(o.id) : ''}
+      ${o.kind === 'ups' ? outletMap(o.id) : ''}`,
+    cables: () => cablesSection(new Set([o.id]), o.id).replace('<div class="sec">', '<div>'),
+  };
+  el.innerHTML = `
+    <div class="ih" style="--t:${K.tint}">${icon(K.icon)}
+      <input type="text" class="ttl" id="o-name" data-o="name" value="${esc(o.name)}" placeholder="${esc(K.label)}" aria-label="Name">${closeBtn}
     </div>
-    ${cablesSection(new Set([o.id]), o.id)}
-    <div class="sec"><h3>Cost & power</h3>
-      <div class="f2">${field('Price $', `<input type="number" data-o="price" value="${esc(o.price)}" min="0" step="1" aria-label="Price">`)}${field('Watts', `<input type="number" data-o="watts" value="${esc(o.watts)}" min="0" step="0.5" aria-label="Watts">`)}</div>
-      ${supplies ? '' : field('Power in', `<div class="segi" role="group">${ADAPTERS.map(([v, l]) => `<button type="button" data-oseg="psu" data-v="${v}" class="${(o.psu || '') === v ? 'on' : ''}" aria-pressed="${(o.psu || '') === v}">${l}</button>`).join('')}</div>`)}
-      ${field('Notes', `<textarea data-o="notes" rows="2" aria-label="Notes">${esc(o.notes)}</textarea>`)}
-    </div>
-    ${ww.length ? `<div class="sec">${ww.map(w => `<p class="note w">${esc(w)}</p>`).join('')}</div>` : ''}`;
+    ${sumRow(summary, 'odup', 'odel')}
+    ${warnBox(ww)}
+    ${tabBar(tabs, offTab)}
+    <div class="ipane" role="tabpanel">${body[offTab]()}</div>`;
 }
 
 // Power and network trees for the rack summary.
@@ -758,7 +789,7 @@ $('#insp').addEventListener('input', e => {
   }
   if (!t.dataset.k || !it) return;
   const k = t.dataset.k;
-  if (k === 'type' || t.type === 'checkbox' || k === 'color') return; // handled on change
+  if (k === 'type' || k === 'product' || t.type === 'checkbox' || k === 'color') return; // handled on change
   if (k === 'u' || k === 'h' || k === 'r.units') return;               // handled on change / steppers
   change(() => {
     let v = t.value;
@@ -796,6 +827,7 @@ $('#insp').addEventListener('change', e => {
   if (t.dataset.reuse && t.value) return reuseModel(it, t.value);
   if (t.dataset.m && t.type === 'checkbox') return change(() => { it.model[t.dataset.m] = t.checked; });
   if (t.dataset.m) return renderInsp();
+  if (k === 'product') return change(() => applyProduct(it, t.value));
   if (k === 'type') return change(() => {
     const fresh = newItem(t.value, it.u, it.h);
     it.type = t.value; it.opts = fresh.opts; it.depth = fresh.depth;
@@ -834,6 +866,7 @@ $('#insp').addEventListener('click', e => {
 $('#insp').addEventListener('click', async e => {
   const b = e.target.closest('button,[data-drop]'); if (!b) return;
   const it = sel && find(sel);
+  if (b.dataset.tab) { if (find(sel)) inspTab = b.dataset.tab; else offTab = b.dataset.tab; renderInsp(); return $(`#insp [data-tab="${b.dataset.tab}"]`)?.focus(); }
   if (b.dataset.pick) return select(b.dataset.pick);
   if (b.dataset.lseg) {
     const l = findLink(b.closest('[data-li]').dataset.li);
@@ -891,6 +924,7 @@ $('#insp').addEventListener('click', async e => {
     case 'dup': return duplicate();
     case 'del': return removeSel();
     case 'close': return select(null);
+    case 'useprod': return change(() => applyProduct(it, b.dataset.v));
     case 'photo': return pickFile(f => setItemPhoto(f));
     case 'unphoto': return change(() => { it.img = null; it.face = false; });
     case 'model': return pickModel(f => setItemModel(f));

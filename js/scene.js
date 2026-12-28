@@ -4,8 +4,9 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { U, GAP, PANEL_W, INNER_W, HOLE_X, FRAMES, DRIVES, TYPES, CABLE_COLORS, cablePlan, driveLayout, contentsLayout, canHold, frontModule, parsePorts, rangeLabel, uLabel, num, clamp, isRear } from './model.js';
 import { rotMatrix, mkey } from './models.js';
+import { productOf, seat } from './products.js';
 import { OFF, KINDS, routes, offLayout, trayLayout, plugOf, nodes, linkColor, tracePath, isPower, fmtM, cableLen } from './wiring.js';
-import { drawFace, drawBack, drawBoxFace, driveLabel, driveEnd, railTex, textSprite, shadowTex, panelColor, shade, lum } from './faces.js';
+import { drawFace, drawBack, drawBoxFace, drawPlate, drawProductFace, driveLabel, driveEnd, railTex, textSprite, shadowTex, panelColor, shade, lum } from './faces.js';
 
 const POST = 20, POST_X = INNER_W / 2 + POST / 2, OUTER = INNER_W / 2 + POST; // post centre x / outer half width
 const VIEWS = {
@@ -93,8 +94,9 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
       const g = new THREE.Group(); g.userData.id = it.id; items.add(g);
       const hh = it.h * U - GAP, y0 = (it.u - 1) * U + GAP / 2, cy = y0 + hh / 2;
       const depth = clamp(Math.max(num(it.depth, 100), trayBack.get(it.id) || 0), 2, 1200), base = panelColor(it.color), photo = it.img ? state.photos.get(it.img) : null;
-      const key = JSON.stringify([it.type, it.h, it.color, it.opts, it.name, it.io.front, it.face && it.img, !!photo, it.id]);
-      let info; const faceTex = canvasTex('f' + key, () => { info = drawFace(it, photo); return info.canvas; });
+      const prod = !(photo && it.face) && productOf(it), at = prod && seat(prod, it, U, GAP, PANEL_W);
+      const key = JSON.stringify([it.type, it.h, it.color, it.opts, it.name, it.io.front, it.face && it.img, !!photo, it.id, it.product || '']);
+      let info; const faceTex = canvasTex('f' + key, () => { info = prod ? drawPlate(it, prod, at) : drawFace(it, photo); return info.canvas; });
       const cutFace = faceTex.userData.cut ??= (info ? info.cut : false);
       const glow = faceTex.userData.glow ??= (info ? info.glow : false);
       portMap.set(it.id, { ports: faceTex.userData.ports ??= (info ? info.ports : []), top: y0 + hh, rear: isRear(it) });
@@ -120,6 +122,15 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
       const body = shade(base, lum(base) > 0.5 ? -0.12 : 0.06);
       const bw = INNER_W - 2;
       if (replace) { /* nothing */ }
+      else if (prod) { // the product itself, at its true size, seated in the plate's opening
+        const side = std(prod.body, { roughness: 0.55, metalness: 0.05 });
+        const ft = canvasTex('pf' + it.product, () => drawProductFace(prod, 'front')), bt = canvasTex('pb' + it.product, () => drawProductFace(prod, 'rear'));
+        const m = new THREE.Mesh(new THREE.BoxGeometry(prod.w, prod.h, prod.d), [side, side, side, side, std(0xffffff, { map: ft, roughness: 0.5 }), std(0xffffff, { map: bt, roughness: 0.55 })]);
+        m.position.set(0, y0 + hh - at.y - prod.h / 2, -prod.d / 2); g.add(m);
+        const lip = std(shade(base, 0.08)); // the plate's shelf the product rests on
+        const s = new THREE.Mesh(new THREE.BoxGeometry(Math.min(INNER_W - 2, prod.w + 16), 2, Math.min(prod.d, 60)), lip);
+        s.position.set(0, y0 + hh - at.y - prod.h - 1, -Math.min(prod.d, 60) / 2); g.add(s);
+      }
       else if (it.type === 'storage' || it.type === 'shelf' || holds) {
         // open tray: floor, sides, back (+ lid for covered storage)
         const tm = std(body, { xo: 0.2 }), add = (w, h, d, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), tm); m.position.set(x, y, z); g.add(m); };
@@ -151,6 +162,7 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
         el.style.setProperty('--t', TYPES[it.type].tint);
         const a = document.createElement('b'); a.textContent = rangeLabel(b, it);
         el.append(a, ' ', it.name || TYPES[it.type].label);
+        el.title = `${rangeLabel(b, it)} ${it.name || TYPES[it.type].label}${it.sub ? ' • ' + it.sub : ''}`;
         if (it.sub) { const s = document.createElement('i'); s.textContent = ' • ' + it.sub; el.append(s); }
         if (isRear(it)) { const s = document.createElement('i'); s.textContent = ' • rear'; el.append(s); }
         el.onclick = () => onPick(it.id);
@@ -211,7 +223,10 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
         const el = document.createElement('button');
         el.className = 'tag off' + (o.id === state.sel ? ' on' : ''); el.type = 'button';
         el.style.setProperty('--t', K.tint);
-        el.textContent = (o.name || K.label) + (o.sub ? ' • ' + o.sub : '') + (o.where === 'away' && num(o.dist) ? ` · ${fmtM(num(o.dist))} away` : '');
+        el.textContent = o.name || K.label;
+        const more = (o.sub ? ' • ' + o.sub : '') + (o.where === 'away' && num(o.dist) ? ` · ${fmtM(num(o.dist))} away` : '');
+        if (more) { const s = document.createElement('i'); s.textContent = more; el.append(s); }
+        el.title = el.textContent;
         el.onclick = () => onPick(o.id);
         labelLayer.append(el); tags.push({ el, abs: true, off: true, p: new THREE.Vector3(p.x, p.y + p.h / 2 + 12, p.z) });
       }
@@ -234,7 +249,7 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
     return path;
   }
 
-  const RADIUS = { power: 2.7, eth: 2.3, usb: 1.9, video: 2.5, other: 2 };
+  const RADIUS = { power: 2.2, eth: 1.9, usb: 1.6, video: 2, other: 1.7 };
   function buildLinks(b) {
     const ids = new Set();
     if (state.sel) { ids.add(state.sel); const it = b.items.find(i => i.id === state.sel); if (it && canHold(it.type)) for (const c of it.contents) ids.add(c.id); }
@@ -251,6 +266,13 @@ export function createView(host, labelLayer, { onPick, onDrop }) {
       const segs = Math.min(400, 24 + r.pts.length * 14);
       const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, segs, (RADIUS[l.kind] || 2) * (lit && !dim ? 1.15 : 1), 8, false), mat(linkColor(l), op));
       tube.renderOrder = dim ? 1 : 3; cables.add(tube);
+      if (!r.direct) for (const [p, q] of [[r.pts[0], r.pts[1]], [r.pts.at(-1), r.pts.at(-2)]]) { // a plug body at each end
+        if (!q) continue;
+        const a = new THREE.Vector3(...p), dir = new THREE.Vector3(...q).sub(a).normalize(), R = RADIUS[l.kind] || 2;
+        const plugM = new THREE.Mesh(new THREE.BoxGeometry(R * 2.8, R * 2.4, 9), mat(shade(linkColor(l), -0.28), op));
+        plugM.position.copy(a).addScaledVector(dir, 4.5); plugM.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+        plugM.renderOrder = tube.renderOrder; cables.add(plugM);
+      }
       const plug = plugOf(l, N), tray = TR.get(l.id);
       if (tray) { // mounted in the PDU's tray: always drawn, it's hardware
         const box = new THREE.Mesh(new THREE.BoxGeometry(tray.w, tray.h, tray.d), mat(plug === 'charger' ? '#e4e4e0' : '#3a3d43', 1));

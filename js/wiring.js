@@ -1,5 +1,6 @@
 // Cables between devices (power, network, USB, video) and the devices that sit off the rack.
 // A link runs from its source to the device it feeds: wall → UPS → device, router → switch → device, host → USB device.
+import { productOf, jacks, seat } from './products.js';
 import { U, GAP, PANEL_W, INNER_W, TYPES, parsePorts, contentsLayout, canHold, holdFrom, num, clamp, uid, isRear, cablePlan } from './model.js';
 
 export const POST = 20, OUTER = INNER_W / 2 + POST, FLOOR = -12;
@@ -117,7 +118,7 @@ function named(list, prefix, face) {
   for (const p of list) total.set(p.n, (total.get(p.n) || 0) + 1);
   for (const p of list) {
     const k = (seen.get(p.n) || 0) + 1; seen.set(p.n, k);
-    out.push({ label: `${prefix}${p.n}${total.get(p.n) > 1 ? ' ' + k : ''}`, face });
+    out.push({ label: `${prefix}${p.n}${total.get(p.n) > 1 ? ' ' + k : ''}`, face, pi: out.length });
   }
   return out;
 }
@@ -374,7 +375,7 @@ const spread = (i, n, w) => (n <= 1 ? 0 : -w / 2 + (w * i) / (n - 1));
 export function routes(b, frontPort = () => null) {
   const N = nodes(b), H = b.units * U, D = clamp(num(b.depth, 250), 80, 1200), zL = -D - 16;
   const OL = offLayout(b), TR = trayLayout(b), out = [];
-  const faceCount = new Map(), faceIdx = new Map(), lane = { L: 0, R: 0, C: 0 };
+  const faceCount = new Map(), faceIdx = new Map();
   const ends = [];
   for (const l of b.links || []) {
     if (!N.has(l.from) || !N.has(l.to)) continue;
@@ -426,14 +427,19 @@ export function routes(b, frontPort = () => null) {
       const x = e.port?.slot != null ? spread(e.port.slot, e.port.of, INNER_W - 60) : spread(k, cnt, INNER_W - 60);
       return { p: [x, y0 + hh / 2, 2.5], nrm: [0, 0, 1] };
     }
+    const prod = productOf(it), jk = prod && e.port?.pi != null && jacks(prod, e.face === 'front' ? 'front' : 'rear')[e.port.pi];
+    if (jk) { // a real product: the jack where it really is
+      const at = seat(prod, it, U, GAP, PANEL_W), y = y0 + hh - at.y - jk.y;
+      return e.face === 'front' ? { p: [-prod.w / 2 + jk.x, y, 2.5], nrm: [0, 0, 1] } : { p: [prod.w / 2 - jk.x, y, -prod.d], nrm: [0, 0, -1] };
+    }
     // Rear outlets read left to right from behind, so outlet 1 is at +x.
     const rx = e.port?.slot != null ? -spread(e.port.slot, e.port.of, INNER_W - 60) : spread(k, cnt, INNER_W - 40);
     return { p: [rx, y0 + hh / 2, -clamp(num(it.depth, 100), 2, 1200)], nrm: [0, 0, -1] };
   }
   for (const [l, pair] of ends) {
     const A = anchor(pair[0]), B = anchor(pair[1]);
-    const side = l.kind === 'power' ? 'L' : l.kind === 'eth' ? 'R' : 'C', k = lane[side]++;
-    const lx = side === 'L' ? -INNER_W / 2 + 8 + (k % 7) * 5 : side === 'R' ? INNER_W / 2 - 8 - (k % 7) * 5 : 28 + (k % 6) * 5;
+    const side = l.kind === 'power' ? 'L' : l.kind === 'eth' ? 'R' : 'C';
+    const lx = LANE; // placeholder: the real lane x is packed below, once every run's span is known
     let pts, away = null, direct = false;
     const chain = (E, sx) => {
       const p = E.p, n = E.nrm, p1 = add3(p, n, 12);
@@ -478,23 +484,64 @@ export function routes(b, frontPort = () => null) {
       pts = [A.p, a1, mid, b1, B.p]; direct = true;
       if (A.off.where === 'away' || B.off.where === 'away') away = A.off.where === 'away' ? [1, 2] : [2, 3];
     } else {
-      const sx = Math.sign(lx) || 1, ca = chain(A, sx), cb = chain(B, sx).reverse();
+      const sx = side === 'L' ? -1 : 1, ca = chain(A, sx), cb = chain(B, sx).reverse();
       pts = [...ca, ...cb];
       const aw = A.off?.where === 'away' ? 'a' : B.off?.where === 'away' ? 'b' : null;
       if (aw === 'a') away = [1, 2]; else if (aw === 'b') away = [pts.length - 3, pts.length - 2];
     }
     // drop zero-length steps
     pts = pts.filter((p, i) => !i || Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1], p[2] - pts[i - 1][2]) > 0.5);
-    let mm = 0;
-    for (let i = 1; i < pts.length; i++) mm += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]);
-    mm *= 1.15; // slack and bends
-    if (away) {
-      const far = num(N.get(A.off?.where === 'away' ? l.from : l.to).ref.dist, 0) * 1000;
-      mm = Math.max(mm, far + 300);
-    }
-    out.push({ link: l, pts, away, mm, direct });
+    const far = away ? num(N.get(A.off?.where === 'away' ? l.from : l.to).ref.dist, 0) * 1000 : 0;
+    out.push({ link: l, pts, away, far, direct, side });
+  }
+  packLanes(out, zL);
+  for (const r of out) {
+    let mm = 0; const P = r.pts;
+    for (let i = 1; i < P.length; i++) mm += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1], P[i][2] - P[i - 1][2]);
+    r.mm = r.away ? Math.max(mm * 1.15, r.far + 300) : mm * 1.15; // slack and bends
   }
   return out;
+}
+
+// Lanes are the vertical runs up the back corners: power on the left, Ethernet on the right, the rest centre.
+// Each run is packed into the outermost lane that is free over its height, longest first, so shorter runs
+// nest inside longer ones instead of crossing them. Then where several runs leave a unit at the same height,
+// their legs step apart, so they lie side by side instead of on top of each other.
+const LANE = 1e6 + 0.5, PITCH = 5.2;
+function packLanes(out, zL) {
+  const laneX = (side, c) => (side === 'L' ? -INNER_W / 2 + 8 + c * PITCH : side === 'R' ? INNER_W / 2 - 8 - c * PITCH : 24 + c * PITCH);
+  const cols = { L: [], R: [], C: [] }, isLane = p => p[0] === LANE;
+  const runs = out.map(r => {
+    const ys = r.pts.filter(isLane).map(p => p[1]);
+    return ys.length ? { r, lo: Math.min(...ys), hi: Math.max(...ys) } : null;
+  }).filter(Boolean).sort((a, b) => b.hi - b.lo - (a.hi - a.lo) || a.lo - b.lo);
+  for (const run of runs) {
+    const C = cols[run.r.side];
+    let c = C.findIndex(list => list.every(([lo, hi]) => run.hi < lo - 6 || run.lo > hi + 6));
+    if (c < 0) { c = C.length; C.push([]); }
+    C[c].push([run.lo, run.hi]); run.col = c; run.x = laneX(run.r.side, c);
+  }
+  // Legs that leave at the same height on the same side: outer lanes step down for a run heading up, so no
+  // leg crosses a lane that is still climbing beside it (and up for a run heading down).
+  const legs = new Map();
+  for (const run of runs) run.r.pts.forEach((p, i) => {
+    if (!isLane(p)) return;
+    const other = run.r.pts.find((q, j) => j !== i && isLane(q)), up = other ? other[1] > p[1] + 0.5 : true;
+    const key = run.r.side + Math.round(p[1] / 8);
+    if (!legs.has(key)) legs.set(key, []);
+    legs.get(key).push({ run, i, rank: up ? run.col : -run.col });
+  });
+  for (const list of legs.values()) {
+    if (list.length < 2) continue;
+    list.sort((a, b) => a.rank - b.rank);
+    const step = Math.min(3, 26 / list.length);
+    list.forEach((g, n) => {
+      const dy = (n - (list.length - 1) / 2) * step, P = g.run.r.pts, y = P[g.i][1];
+      for (const j of [g.i - 1, g.i + 1]) if (P[j] && !isLane(P[j]) && Math.abs(P[j][1] - y) < 0.01 && Math.abs(P[j][2] - zL) < 0.01) P[j] = [P[j][0], y + dy, P[j][2]];
+      P[g.i] = [P[g.i][0], y + dy, P[g.i][2]];
+    });
+  }
+  for (const run of runs) run.r.pts = run.r.pts.map(p => (isLane(p) ? [run.x, p[1], p[2]] : p));
 }
 
 // Cable sizes people actually buy, in metres.

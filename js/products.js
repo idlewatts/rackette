@@ -13,11 +13,11 @@ export const PRODUCTS = {
     rear: [
       { t: 'usbc', io: 'usbc', x: 13, y: 15, cap: 'Power' },
       { t: 'pin', x: 23, y: 15 },
-      { t: 'rj45', io: 'rj45', x: 41, y: 15, cap: '1' },
-      { t: 'rj45', io: 'rj45', x: 57, y: 15, cap: '2' },
-      { t: 'rj45', io: 'rj45', x: 73, y: 15, cap: '3' },
-      { t: 'rj45', io: 'rj45', x: 89, y: 15, cap: '4' },
-      { t: 'rj45', io: 'wan', x: 111, y: 15, cap: 'WAN', fast: true },
+      { t: 'rj45', io: 'wan', x: 41, y: 15, cap: '1 WAN', fast: true }, // port 1 is the 2.5 GbE WAN, next to power
+      { t: 'rj45', io: 'rj45', x: 58, y: 15, cap: '2' },
+      { t: 'rj45', io: 'rj45', x: 75, y: 15, cap: '3' },
+      { t: 'rj45', io: 'rj45', x: 92, y: 15, cap: '4' },
+      { t: 'rj45', io: 'rj45', x: 109, y: 15, cap: '5' },
     ],
   },
   'usw-ultra': {

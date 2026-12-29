@@ -1,3 +1,4 @@
+import { PRODUCTS, ioString } from './products.js';
 // Rack model: units, item types, drive layout, contents layout, ports.
 // All sizes are millimetres. U numbers count from the bottom (U1 = lowest slot).
 
@@ -89,6 +90,8 @@ export function normalize(b) {
     m.contents = (it.contents || []).map(c => { const x = { ...newContent(), ...c }; delete x.planned; return x; });
     m.id = m.id || uid();
     delete m.planned; // Owned / planned was dropped; older racks may still carry it.
+    const P = PRODUCTS[m.product]; // a real product's jacks come from its model, so a corrected layout reaches saved racks
+    if (P) m.io = { front: ioString(P, 'front'), back: ioString(P, 'rear') };
     return m;
   });
   return out;
